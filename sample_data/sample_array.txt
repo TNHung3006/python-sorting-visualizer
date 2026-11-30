@@ -1,1 +1,3 @@
 45, 18, 72, 30, 90, 12, 60, 25, 84, 50, 15, 63, 38, 95, 22
+C:\msys64\ucrt64\bin\python.exe main.py
+C:\msys64\ucrt64\bin\python.exe -m unittest discover -s tests -v
