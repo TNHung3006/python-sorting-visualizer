@@ -375,19 +375,149 @@ ALGORITHMS = {
 }
 
 
+def _bubble_sort_pure(arr: list[float], descending: bool = False) -> tuple[int, int]:
+    """Phiên bản thuần (không yield / không tạo mảng màu) dùng để đo thời gian CPU thực tế."""
+    n = len(arr)
+    comparisons = 0
+    swaps = 0
+    for i in range(n - 1):
+        swapped = False
+        for j in range(n - 1 - i):
+            comparisons += 1
+            if (arr[j] < arr[j + 1]) if descending else (arr[j] > arr[j + 1]):
+                arr[j], arr[j + 1] = arr[j + 1], arr[j]
+                swaps += 1
+                swapped = True
+        if not swapped:
+            break
+    return comparisons, swaps
+
+
+def _selection_sort_pure(arr: list[float], descending: bool = False) -> tuple[int, int]:
+    n = len(arr)
+    comparisons = 0
+    swaps = 0
+    for i in range(n - 1):
+        best_idx = i
+        for j in range(i + 1, n):
+            comparisons += 1
+            if (arr[j] > arr[best_idx]) if descending else (arr[j] < arr[best_idx]):
+                best_idx = j
+        if best_idx != i:
+            arr[i], arr[best_idx] = arr[best_idx], arr[i]
+            swaps += 1
+    return comparisons, swaps
+
+
+def _insertion_sort_pure(arr: list[float], descending: bool = False) -> tuple[int, int]:
+    n = len(arr)
+    comparisons = 0
+    swaps = 0
+    for i in range(1, n):
+        key = arr[i]
+        j = i - 1
+        while j >= 0:
+            comparisons += 1
+            if (arr[j] < key) if descending else (arr[j] > key):
+                arr[j + 1] = arr[j]
+                swaps += 1
+                j -= 1
+            else:
+                break
+        arr[j + 1] = key
+        if j + 1 != i:
+            swaps += 1
+    return comparisons, swaps
+
+
+def _merge_sort_pure(arr: list[float], descending: bool = False) -> tuple[int, int]:
+    comparisons = 0
+    swaps = 0
+
+    def _sort(left: int, right: int):
+        nonlocal comparisons, swaps
+        if left >= right:
+            return
+        mid = (left + right) // 2
+        _sort(left, mid)
+        _sort(mid + 1, right)
+
+        left_part = arr[left : mid + 1]
+        right_part = arr[mid + 1 : right + 1]
+        i = j = 0
+        k = left
+        while i < len(left_part) and j < len(right_part):
+            comparisons += 1
+            if (left_part[i] >= right_part[j]) if descending else (left_part[i] <= right_part[j]):
+                arr[k] = left_part[i]
+                i += 1
+            else:
+                arr[k] = right_part[j]
+                j += 1
+            swaps += 1
+            k += 1
+        while i < len(left_part):
+            arr[k] = left_part[i]
+            swaps += 1
+            i += 1
+            k += 1
+        while j < len(right_part):
+            arr[k] = right_part[j]
+            swaps += 1
+            j += 1
+            k += 1
+
+    _sort(0, len(arr) - 1)
+    return comparisons, swaps
+
+
+def _quick_sort_pure(arr: list[float], descending: bool = False) -> tuple[int, int]:
+    comparisons = 0
+    swaps = 0
+
+    def _sort(low: int, high: int):
+        nonlocal comparisons, swaps
+        if low >= high:
+            return
+        pivot = arr[high]
+        i = low - 1
+        for j in range(low, high):
+            comparisons += 1
+            if (arr[j] >= pivot) if descending else (arr[j] <= pivot):
+                i += 1
+                if i != j:
+                    arr[i], arr[j] = arr[j], arr[i]
+                    swaps += 1
+        pivot_pos = i + 1
+        if pivot_pos != high:
+            arr[pivot_pos], arr[high] = arr[high], arr[pivot_pos]
+            swaps += 1
+        _sort(low, pivot_pos - 1)
+        _sort(pivot_pos + 1, high)
+
+    _sort(0, len(arr) - 1)
+    return comparisons, swaps
+
+
+PURE_ALGORITHMS = {
+    "Bubble Sort": _bubble_sort_pure,
+    "Selection Sort": _selection_sort_pure,
+    "Insertion Sort": _insertion_sort_pure,
+    "Merge Sort": _merge_sort_pure,
+    "Quick Sort": _quick_sort_pure,
+}
+
+
 def benchmark_algorithm(algo_name: str, data: list[float], descending: bool = False) -> dict:
     """
-    Đo thời gian thực thi thực tế (time.perf_counter tính theo ms), tổng số phép so sánh
-    và tổng số phép hoán đổi/gán của thuật toán trên bản sao độc lập của mảng đầu vào.
+    Đo thời gian thực thi CPU thuần thực tế (time.perf_counter tính theo ms, không tính chi phí
+    yield/tạo mảng màu của hoạt ảnh), tổng số phép so sánh và số phép hoán đổi/gán.
     """
-    algo_func = ALGORITHMS[algo_name]
+    algo_func = PURE_ALGORITHMS[algo_name]
     arr_copy = copy.deepcopy(data)
 
     start = time.perf_counter()
-    comparisons = 0
-    swaps = 0
-    for _, _, comparisons, swaps, _ in algo_func(arr_copy, descending=descending):
-        pass
+    comparisons, swaps = algo_func(arr_copy, descending=descending)
     elapsed_ms = (time.perf_counter() - start) * 1000.0
 
     return {

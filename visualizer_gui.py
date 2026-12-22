@@ -41,6 +41,12 @@ from config import (
     COLOR_BAR_OUTLINE,
     COLOR_TEXT,
     COLOR_ZERO_LINE,
+    COLOR_APP_BG,
+    COLOR_PANEL_BG,
+    COLOR_STATS_BG,
+    COLOR_SUMMARY_BG,
+    COLOR_BORDER,
+    COLOR_MUTED_TEXT,
     COLOR_CODE_BG,
     COLOR_CODE_FG,
     COLOR_CODE_HIGHLIGHT,
@@ -189,6 +195,7 @@ class SortingVisualizerGUI:
         self.root.title(WINDOW_TITLE)
         self.root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
         self.root.resizable(False, False)
+        self.root.configure(bg=COLOR_APP_BG)
 
         # Bộ quản lý dữ liệu dùng chung cho cả 2 Tab
         self.data_manager = DataManager()
@@ -228,12 +235,43 @@ class SortingVisualizerGUI:
     # =========================================================================
     # 1. XÂY DỰNG GIAO DIỆN 2 TAB (MÔ PHỎNG TRỰC QUAN & SO SÁNH 2 THUẬT TOÁN)
     # =========================================================================
-    def setup_ui(self):
-        self.notebook = ttk.Notebook(self.root)
-        self.notebook.pack(fill=tk.BOTH, expand=True, padx=8, pady=6)
+    def _configure_styles(self):
+        """Thiết lập giao diện sáng hiện đại (Flat Light) đồng bộ cho các widget ttk."""
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
 
-        self.tab_single = tk.Frame(self.notebook)
-        self.tab_compare = tk.Frame(self.notebook)
+        style.configure("TNotebook", background=COLOR_APP_BG, borderwidth=0, tabmargins=(2, 2, 2, 0))
+        style.configure(
+            "TNotebook.Tab",
+            background="#E2E8F0",
+            foreground="#334155",
+            font=("Segoe UI", 9, "bold"),
+            padding=(16, 7),
+            borderwidth=0,
+        )
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", COLOR_PANEL_BG), ("active", "#CBD5E1")],
+            foreground=[("selected", "#1D4ED8"), ("active", "#0F172A")],
+        )
+        style.configure("TCombobox", padding=3, fieldbackground="#FFFFFF")
+        style.configure(
+            "Horizontal.TScale",
+            background=COLOR_PANEL_BG,
+            troughcolor="#CBD5E1",
+        )
+
+    def setup_ui(self):
+        self._configure_styles()
+
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=(6, 8))
+
+        self.tab_single = tk.Frame(self.notebook, bg=COLOR_PANEL_BG)
+        self.tab_compare = tk.Frame(self.notebook, bg=COLOR_PANEL_BG)
 
         self.notebook.add(self.tab_single, text="  Mô phỏng trực quan (5 Thuật toán)  ")
         self.notebook.add(self.tab_compare, text="  So sánh tốc độ 2 Thuật toán  ")
@@ -247,17 +285,21 @@ class SortingVisualizerGUI:
         control_frame = tk.LabelFrame(
             self.tab_single,
             text=" Bảng Điều Khiển ",
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 9, "bold"),
+            fg="#0F172A",
+            bg=COLOR_PANEL_BG,
+            bd=1,
+            relief=tk.GROOVE,
             padx=10,
             pady=5,
         )
-        control_frame.pack(fill=tk.X, padx=10, pady=(6, 4))
+        control_frame.pack(fill=tk.X, padx=10, pady=(8, 4))
 
         # --- Hàng 1: Chọn thuật toán & 5 nút điều hướng luồng chạy ---
-        row1 = tk.Frame(control_frame)
+        row1 = tk.Frame(control_frame, bg=COLOR_PANEL_BG)
         row1.pack(fill=tk.X, pady=3)
 
-        tk.Label(row1, text="Thuật toán:", font=("Segoe UI", 9, "bold")).pack(
+        tk.Label(row1, text="Thuật toán:", font=("Segoe UI", 9, "bold"), bg=COLOR_PANEL_BG, fg="#1E293B").pack(
             side=tk.LEFT, padx=(0, 6)
         )
 
@@ -273,7 +315,7 @@ class SortingVisualizerGUI:
         self.combo_algorithm.pack(side=tk.LEFT, padx=(0, 12))
         self.combo_algorithm.bind("<<ComboboxSelected>>", self.on_algorithm_change)
 
-        tk.Label(row1, text="Chiều sắp xếp:", font=("Segoe UI", 9, "bold")).pack(
+        tk.Label(row1, text="Chiều sắp xếp:", font=("Segoe UI", 9, "bold"), bg=COLOR_PANEL_BG, fg="#1E293B").pack(
             side=tk.LEFT, padx=(0, 5)
         )
         self.order_var = tk.StringVar(value=SORT_ORDERS[0])
@@ -342,10 +384,10 @@ class SortingVisualizerGUI:
         self.btn_start.pack(side=tk.RIGHT, padx=4)
 
         # --- Hàng 2: Khởi tạo mảng (Ngẫu nhiên/Phân phối), Nhập thủ công & Mở tệp ---
-        row2 = tk.Frame(control_frame)
+        row2 = tk.Frame(control_frame, bg=COLOR_PANEL_BG)
         row2.pack(fill=tk.X, pady=3)
 
-        tk.Label(row2, text=f"n ({MIN_SIZE}-{MAX_SIZE}):", font=("Segoe UI", 9)).pack(
+        tk.Label(row2, text=f"n ({MIN_SIZE}-{MAX_SIZE}):", font=("Segoe UI", 9), bg=COLOR_PANEL_BG, fg="#1E293B").pack(
             side=tk.LEFT, padx=(0, 4)
         )
         self.entry_size = ttk.Entry(row2, width=5, font=("Segoe UI", 9))
@@ -372,6 +414,10 @@ class SortingVisualizerGUI:
             text="Số thực/Âm",
             variable=self.allow_float_neg_var,
             font=("Segoe UI", 9),
+            bg=COLOR_PANEL_BG,
+            activebackground=COLOR_PANEL_BG,
+            fg="#1E293B",
+            selectcolor="#FFFFFF",
             command=self.generate_random_array,
         )
         self.chk_float_neg.pack(side=tk.LEFT, padx=(0, 6))
@@ -387,7 +433,7 @@ class SortingVisualizerGUI:
         )
         self.btn_random.pack(side=tk.LEFT, padx=(0, 10))
 
-        tk.Label(row2, text="Thủ công:", font=("Segoe UI", 9)).pack(
+        tk.Label(row2, text="Thủ công:", font=("Segoe UI", 9), bg=COLOR_PANEL_BG, fg="#1E293B").pack(
             side=tk.LEFT, padx=(0, 4)
         )
         self.entry_manual = ttk.Entry(row2, font=("Segoe UI", 9))
@@ -416,16 +462,18 @@ class SortingVisualizerGUI:
         self.btn_open_file.pack(side=tk.LEFT)
 
         # --- Hàng 3: Thanh trượt tốc độ (1 - 1000 ms) & Bộ đếm bước lịch sử ---
-        row3 = tk.Frame(control_frame)
+        row3 = tk.Frame(control_frame, bg=COLOR_PANEL_BG)
         row3.pack(fill=tk.X, pady=(3, 1))
 
         tk.Label(
             row3,
             text=f"Tốc độ (Delay {MIN_DELAY_MS}–{MAX_DELAY_MS} ms):",
             font=("Segoe UI", 9),
+            bg=COLOR_PANEL_BG,
+            fg="#1E293B",
         ).pack(side=tk.LEFT, padx=(0, 6))
 
-        tk.Label(row3, text="Nhanh", font=("Segoe UI", 8, "italic"), fg="#566573").pack(
+        tk.Label(row3, text="Nhanh", font=("Segoe UI", 8, "italic"), bg=COLOR_PANEL_BG, fg=COLOR_MUTED_TEXT).pack(
             side=tk.LEFT, padx=(0, 4)
         )
 
@@ -441,7 +489,7 @@ class SortingVisualizerGUI:
         )
         self.scale_speed.pack(side=tk.LEFT, padx=4)
 
-        tk.Label(row3, text="Chậm", font=("Segoe UI", 8, "italic"), fg="#566573").pack(
+        tk.Label(row3, text="Chậm", font=("Segoe UI", 8, "italic"), bg=COLOR_PANEL_BG, fg=COLOR_MUTED_TEXT).pack(
             side=tk.LEFT, padx=(4, 10)
         )
 
@@ -449,7 +497,8 @@ class SortingVisualizerGUI:
             row3,
             text=f"{DEFAULT_DELAY_MS} ms",
             font=("Segoe UI", 9, "bold"),
-            fg="#1F618D",
+            bg=COLOR_PANEL_BG,
+            fg="#1D4ED8",
             width=8,
             anchor="w",
         )
@@ -459,35 +508,36 @@ class SortingVisualizerGUI:
             row3,
             text="Lịch sử bước: 0 / 0",
             font=("Segoe UI", 9, "bold"),
-            fg="#2C3E50",
+            bg=COLOR_PANEL_BG,
+            fg="#1E293B",
         )
         self.lbl_step_info.pack(side=tk.RIGHT, padx=(10, 0))
 
         # --- Thanh thống kê bộ đếm thời gian thực ---
-        stats_frame = tk.Frame(self.tab_single, bg="#F4F6F7", bd=1, relief=tk.GROOVE)
-        stats_frame.pack(fill=tk.X, padx=10, pady=(2, 3))
+        stats_frame = tk.Frame(self.tab_single, bg=COLOR_STATS_BG, bd=1, relief=tk.GROOVE)
+        stats_frame.pack(fill=tk.X, padx=10, pady=(2, 4))
 
         self.lbl_comparisons = tk.Label(
             stats_frame,
             text="So sánh (Comparisons): 0",
             font=("Segoe UI", 9, "bold"),
-            fg="#1B4F72",
-            bg="#F4F6F7",
+            fg="#1E40AF",
+            bg=COLOR_STATS_BG,
             padx=10,
-            pady=3,
+            pady=4,
         )
         self.lbl_comparisons.pack(side=tk.LEFT)
 
-        tk.Label(stats_frame, text="|", bg="#F4F6F7", fg="#ABB2B9").pack(side=tk.LEFT)
+        tk.Label(stats_frame, text="|", bg=COLOR_STATS_BG, fg=COLOR_BORDER).pack(side=tk.LEFT)
 
         self.lbl_swaps = tk.Label(
             stats_frame,
             text="Hoán đổi / Gán (Swaps): 0",
             font=("Segoe UI", 9, "bold"),
-            fg="#922B21",
-            bg="#F4F6F7",
+            fg="#B91C1C",
+            bg=COLOR_STATS_BG,
             padx=10,
-            pady=3,
+            pady=4,
         )
         self.lbl_swaps.pack(side=tk.LEFT)
 
@@ -495,16 +545,16 @@ class SortingVisualizerGUI:
             stats_frame,
             text="Trạng thái: Sẵn sàng",
             font=("Segoe UI", 9, "italic"),
-            fg="#2C3E50",
-            bg="#F4F6F7",
+            fg="#334155",
+            bg=COLOR_STATS_BG,
             padx=10,
-            pady=3,
+            pady=4,
         )
         self.lbl_status.pack(side=tk.RIGHT)
 
-        # --- Thanh chú giải màu sắc (Legend) đầy đủ cho cả 5 thuật toán ---
-        legend_frame = tk.Frame(self.tab_single)
-        legend_frame.pack(fill=tk.X, padx=12, pady=(1, 3))
+        # --- Thanh chú giải màu sắc (Legend) khớp chính xác từng màu cột trên Canvas ---
+        legend_frame = tk.Frame(self.tab_single, bg=COLOR_PANEL_BG)
+        legend_frame.pack(fill=tk.X, padx=12, pady=(2, 4))
 
         legend_items = [
             ("Chưa xét", COLOR_DEFAULT),
@@ -512,25 +562,26 @@ class SortingVisualizerGUI:
             ("Hoán đổi / Ghi đè", COLOR_SWAPPING),
             ("Nửa Trái (Merge)", COLOR_LEFT_HALF),
             ("Min / Nửa Phải", COLOR_RIGHT_HALF),
-            ("Key / Pivot", COLOR_PIVOT),
+            ("Key (Insertion)", COLOR_KEY),
+            ("Pivot (Quick)", COLOR_PIVOT),
             ("Đã sắp xếp", COLOR_SORTED),
         ]
         for label_text, color_hex in legend_items:
-            item = tk.Frame(legend_frame)
-            item.pack(side=tk.LEFT, padx=(0, 12))
+            item = tk.Frame(legend_frame, bg=COLOR_PANEL_BG)
+            item.pack(side=tk.LEFT, padx=(0, 11))
             box = tk.Canvas(
                 item,
                 width=12,
                 height=12,
                 bg=color_hex,
                 highlightthickness=1,
-                highlightbackground="#333",
+                highlightbackground="#334155",
             )
             box.pack(side=tk.LEFT, padx=(0, 4))
-            tk.Label(item, text=label_text, font=("Segoe UI", 8)).pack(side=tk.LEFT)
+            tk.Label(item, text=label_text, font=("Segoe UI", 8), bg=COLOR_PANEL_BG, fg="#334155").pack(side=tk.LEFT)
 
         # --- Khu vực trung tâm: Trái = Canvas biểu đồ cột | Phải = Code Panel đồng bộ ---
-        workspace = tk.Frame(self.tab_single)
+        workspace = tk.Frame(self.tab_single, bg=COLOR_PANEL_BG)
         workspace.pack(fill=tk.BOTH, expand=True, padx=10, pady=(2, 8))
 
         self.canvas = tk.Canvas(
@@ -539,7 +590,7 @@ class SortingVisualizerGUI:
             height=CANVAS_HEIGHT,
             bg=COLOR_CANVAS_BG,
             highlightthickness=1,
-            highlightbackground="#BDC3C7",
+            highlightbackground=COLOR_BORDER,
         )
         self.canvas.pack(side=tk.LEFT, padx=(0, 8))
 
@@ -547,20 +598,25 @@ class SortingVisualizerGUI:
             workspace,
             text=" Mã minh họa đồng bộ (Code Panel) ",
             font=("Segoe UI", 9, "bold"),
+            fg="#0F172A",
+            bg=COLOR_PANEL_BG,
+            bd=1,
+            relief=tk.GROOVE,
             padx=6,
             pady=5,
         )
         code_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # Thanh chọn ngôn ngữ lập trình (Python / C++ / Java)
-        code_toolbar = tk.Frame(code_frame)
+        code_toolbar = tk.Frame(code_frame, bg=COLOR_PANEL_BG)
         code_toolbar.pack(fill=tk.X, pady=(0, 4))
 
         tk.Label(
             code_toolbar,
             text="Ngôn ngữ hiển thị:",
             font=("Segoe UI", 8, "bold"),
-            fg="#34495E",
+            bg=COLOR_PANEL_BG,
+            fg="#334155",
         ).pack(side=tk.LEFT, padx=(2, 6))
 
         self.code_lang_var = tk.StringVar(value=CODE_LANGUAGES[0])
@@ -608,16 +664,21 @@ class SortingVisualizerGUI:
         top_ctrl = tk.LabelFrame(
             self.tab_compare,
             text=" Thiết lập So sánh 2 Thuật toán (Cùng bộ dữ liệu gốc - Fair Benchmarking) ",
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 9, "bold"),
+            fg="#0F172A",
+            bg=COLOR_PANEL_BG,
+            bd=1,
+            relief=tk.GROOVE,
             padx=10,
-            pady=6,
+            pady=5,
         )
         top_ctrl.pack(fill=tk.X, padx=10, pady=(8, 4))
 
-        row1 = tk.Frame(top_ctrl)
+        # --- Hàng 1 (Tab 2): Chọn 2 thuật toán, chiều & 3 nút điều khiển ---
+        row1 = tk.Frame(top_ctrl, bg=COLOR_PANEL_BG)
         row1.pack(fill=tk.X, pady=3)
 
-        tk.Label(row1, text="Thuật toán 1:", font=("Segoe UI", 9, "bold")).pack(
+        tk.Label(row1, text="Thuật toán 1:", font=("Segoe UI", 9, "bold"), bg=COLOR_PANEL_BG, fg="#1E293B").pack(
             side=tk.LEFT, padx=(0, 5)
         )
         self.compare_algo_1_var = tk.StringVar(value="Bubble Sort")
@@ -626,13 +687,13 @@ class SortingVisualizerGUI:
             textvariable=self.compare_algo_1_var,
             values=list(ALGORITHMS.keys()),
             state="readonly",
-            width=15,
+            width=16,
             font=("Segoe UI", 9),
         )
         self.combo_compare_1.pack(side=tk.LEFT, padx=(0, 14))
         self.combo_compare_1.bind("<<ComboboxSelected>>", self.reset_compare_view)
 
-        tk.Label(row1, text="Thuật toán 2:", font=("Segoe UI", 9, "bold")).pack(
+        tk.Label(row1, text="Thuật toán 2:", font=("Segoe UI", 9, "bold"), bg=COLOR_PANEL_BG, fg="#1E293B").pack(
             side=tk.LEFT, padx=(0, 5)
         )
         self.compare_algo_2_var = tk.StringVar(value="Quick Sort")
@@ -641,14 +702,14 @@ class SortingVisualizerGUI:
             textvariable=self.compare_algo_2_var,
             values=list(ALGORITHMS.keys()),
             state="readonly",
-            width=15,
+            width=16,
             font=("Segoe UI", 9),
         )
-        self.combo_compare_2.pack(side=tk.LEFT, padx=(0, 12))
+        self.combo_compare_2.pack(side=tk.LEFT, padx=(0, 14))
         self.combo_compare_2.bind("<<ComboboxSelected>>", self.reset_compare_view)
 
-        tk.Label(row1, text="Chiều:", font=("Segoe UI", 9, "bold")).pack(
-            side=tk.LEFT, padx=(0, 4)
+        tk.Label(row1, text="Chiều sắp xếp:", font=("Segoe UI", 9, "bold"), bg=COLOR_PANEL_BG, fg="#1E293B").pack(
+            side=tk.LEFT, padx=(0, 5)
         )
         self.compare_order_var = tk.StringVar(value=SORT_ORDERS[0])
         self.combo_compare_order = ttk.Combobox(
@@ -656,36 +717,11 @@ class SortingVisualizerGUI:
             textvariable=self.compare_order_var,
             values=SORT_ORDERS,
             state="readonly",
-            width=10,
+            width=11,
             font=("Segoe UI", 9),
         )
-        self.combo_compare_order.pack(side=tk.LEFT, padx=(0, 12))
+        self.combo_compare_order.pack(side=tk.LEFT)
         self.combo_compare_order.bind("<<ComboboxSelected>>", self.reset_compare_view)
-
-        tk.Label(row1, text="Tốc độ:", font=("Segoe UI", 9)).pack(
-            side=tk.LEFT, padx=(0, 4)
-        )
-        self.compare_speed_var = tk.IntVar(value=DEFAULT_DELAY_MS)
-        self.scale_compare_speed = ttk.Scale(
-            row1,
-            from_=MIN_DELAY_MS,
-            to=MAX_DELAY_MS,
-            orient=tk.HORIZONTAL,
-            variable=self.compare_speed_var,
-            length=140,
-            command=self.on_compare_speed_change,
-        )
-        self.scale_compare_speed.pack(side=tk.LEFT, padx=4)
-
-        self.lbl_compare_speed = tk.Label(
-            row1,
-            text=f"{DEFAULT_DELAY_MS} ms",
-            font=("Segoe UI", 9, "bold"),
-            fg="#1F618D",
-            width=7,
-            anchor="w",
-        )
-        self.lbl_compare_speed.pack(side=tk.LEFT, padx=(2, 10))
 
         self.btn_compare_reset = RoundedButton(
             row1,
@@ -719,10 +755,10 @@ class SortingVisualizerGUI:
         self.btn_compare_start.pack(side=tk.RIGHT, padx=4)
 
         # --- Hàng 2 (Tab 2): Khởi tạo mảng, phân phối, nhập thủ công & mở tệp đồng bộ ---
-        row2 = tk.Frame(top_ctrl)
-        row2.pack(fill=tk.X, pady=(4, 2))
+        row2 = tk.Frame(top_ctrl, bg=COLOR_PANEL_BG)
+        row2.pack(fill=tk.X, pady=3)
 
-        tk.Label(row2, text=f"n ({MIN_SIZE}-{MAX_SIZE}):", font=("Segoe UI", 9)).pack(
+        tk.Label(row2, text=f"n ({MIN_SIZE}-{MAX_SIZE}):", font=("Segoe UI", 9), bg=COLOR_PANEL_BG, fg="#1E293B").pack(
             side=tk.LEFT, padx=(0, 4)
         )
         self.cmp_entry_size = ttk.Entry(row2, width=5, font=("Segoe UI", 9))
@@ -748,6 +784,10 @@ class SortingVisualizerGUI:
             text="Số thực/Âm",
             variable=self.allow_float_neg_var,
             font=("Segoe UI", 9),
+            bg=COLOR_PANEL_BG,
+            activebackground=COLOR_PANEL_BG,
+            fg="#1E293B",
+            selectcolor="#FFFFFF",
             command=lambda: self.generate_random_array(self.cmp_entry_size),
         )
         self.cmp_chk_float_neg.pack(side=tk.LEFT, padx=(0, 6))
@@ -763,7 +803,7 @@ class SortingVisualizerGUI:
         )
         self.btn_cmp_random.pack(side=tk.LEFT, padx=(0, 10))
 
-        tk.Label(row2, text="Thủ công:", font=("Segoe UI", 9)).pack(
+        tk.Label(row2, text="Thủ công:", font=("Segoe UI", 9), bg=COLOR_PANEL_BG, fg="#1E293B").pack(
             side=tk.LEFT, padx=(0, 4)
         )
         self.cmp_entry_manual = ttk.Entry(row2, font=("Segoe UI", 9))
@@ -791,8 +831,59 @@ class SortingVisualizerGUI:
         )
         self.btn_cmp_open_file.pack(side=tk.LEFT)
 
+        # --- Hàng 3 (Tab 2): Thanh trượt tốc độ riêng thoáng rộng ---
+        row3 = tk.Frame(top_ctrl, bg=COLOR_PANEL_BG)
+        row3.pack(fill=tk.X, pady=(3, 1))
+
+        tk.Label(
+            row3,
+            text=f"Tốc độ (Delay {MIN_DELAY_MS}–{MAX_DELAY_MS} ms):",
+            font=("Segoe UI", 9),
+            bg=COLOR_PANEL_BG,
+            fg="#1E293B",
+        ).pack(side=tk.LEFT, padx=(0, 6))
+
+        tk.Label(row3, text="Nhanh", font=("Segoe UI", 8, "italic"), bg=COLOR_PANEL_BG, fg=COLOR_MUTED_TEXT).pack(
+            side=tk.LEFT, padx=(0, 4)
+        )
+
+        self.compare_speed_var = tk.IntVar(value=DEFAULT_DELAY_MS)
+        self.scale_compare_speed = ttk.Scale(
+            row3,
+            from_=MIN_DELAY_MS,
+            to=MAX_DELAY_MS,
+            orient=tk.HORIZONTAL,
+            variable=self.compare_speed_var,
+            length=320,
+            command=self.on_compare_speed_change,
+        )
+        self.scale_compare_speed.pack(side=tk.LEFT, padx=4)
+
+        tk.Label(row3, text="Chậm", font=("Segoe UI", 8, "italic"), bg=COLOR_PANEL_BG, fg=COLOR_MUTED_TEXT).pack(
+            side=tk.LEFT, padx=(4, 10)
+        )
+
+        self.lbl_compare_speed = tk.Label(
+            row3,
+            text=f"{DEFAULT_DELAY_MS} ms",
+            font=("Segoe UI", 9, "bold"),
+            bg=COLOR_PANEL_BG,
+            fg="#1D4ED8",
+            width=8,
+            anchor="w",
+        )
+        self.lbl_compare_speed.pack(side=tk.LEFT)
+
+        tk.Label(
+            row3,
+            text="Đo thời gian CPU thuần trên bản sao mảng gốc (deepcopy)",
+            font=("Segoe UI", 8, "italic"),
+            bg=COLOR_PANEL_BG,
+            fg=COLOR_MUTED_TEXT,
+        ).pack(side=tk.RIGHT)
+
         # --- Khu vực 2 Canvas song song ---
-        dual_frame = tk.Frame(self.tab_compare)
+        dual_frame = tk.Frame(self.tab_compare, bg=COLOR_PANEL_BG)
         dual_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=4)
 
         # Khung Trái (Thuật toán 1)
@@ -800,6 +891,10 @@ class SortingVisualizerGUI:
             dual_frame,
             text=" Biểu đồ Thuật toán 1 ",
             font=("Segoe UI", 9, "bold"),
+            fg="#0F172A",
+            bg=COLOR_PANEL_BG,
+            bd=1,
+            relief=tk.GROOVE,
             padx=6,
             pady=6,
         )
@@ -809,7 +904,8 @@ class SortingVisualizerGUI:
             left_panel,
             text="Bubble Sort",
             font=("Segoe UI", 10, "bold"),
-            fg="#1B4F72",
+            bg=COLOR_PANEL_BG,
+            fg="#1E40AF",
         )
         self.lbl_cmp_title_1.pack(anchor="w")
 
@@ -819,7 +915,7 @@ class SortingVisualizerGUI:
             height=COMPARE_CANVAS_HEIGHT,
             bg=COLOR_CANVAS_BG,
             highlightthickness=1,
-            highlightbackground="#BDC3C7",
+            highlightbackground=COLOR_BORDER,
         )
         self.compare_canvas_1.pack(pady=4)
 
@@ -827,7 +923,8 @@ class SortingVisualizerGUI:
             left_panel,
             text="So sánh: 0  |  Hoán đổi/Gán: 0  |  Thời gian CPU: -- ms",
             font=("Segoe UI", 9, "bold"),
-            fg="#2C3E50",
+            bg=COLOR_PANEL_BG,
+            fg="#334155",
         )
         self.lbl_cmp_stats_1.pack(anchor="w", pady=(2, 0))
 
@@ -836,6 +933,10 @@ class SortingVisualizerGUI:
             dual_frame,
             text=" Biểu đồ Thuật toán 2 ",
             font=("Segoe UI", 9, "bold"),
+            fg="#0F172A",
+            bg=COLOR_PANEL_BG,
+            bd=1,
+            relief=tk.GROOVE,
             padx=6,
             pady=6,
         )
@@ -845,7 +946,8 @@ class SortingVisualizerGUI:
             right_panel,
             text="Quick Sort",
             font=("Segoe UI", 10, "bold"),
-            fg="#7D3C98",
+            bg=COLOR_PANEL_BG,
+            fg="#7E22CE",
         )
         self.lbl_cmp_title_2.pack(anchor="w")
 
@@ -855,7 +957,7 @@ class SortingVisualizerGUI:
             height=COMPARE_CANVAS_HEIGHT,
             bg=COLOR_CANVAS_BG,
             highlightthickness=1,
-            highlightbackground="#BDC3C7",
+            highlightbackground=COLOR_BORDER,
         )
         self.compare_canvas_2.pack(pady=4)
 
@@ -863,20 +965,21 @@ class SortingVisualizerGUI:
             right_panel,
             text="So sánh: 0  |  Hoán đổi/Gán: 0  |  Thời gian CPU: -- ms",
             font=("Segoe UI", 9, "bold"),
-            fg="#2C3E50",
+            bg=COLOR_PANEL_BG,
+            fg="#334155",
         )
         self.lbl_cmp_stats_2.pack(anchor="w", pady=(2, 0))
 
         # --- Bảng tổng kết đối chiếu tốc độ ---
-        summary_frame = tk.Frame(self.tab_compare, bg="#EBF5FB", bd=1, relief=tk.GROOVE)
+        summary_frame = tk.Frame(self.tab_compare, bg=COLOR_SUMMARY_BG, bd=1, relief=tk.GROOVE)
         summary_frame.pack(fill=tk.X, padx=10, pady=(4, 8))
 
         self.lbl_compare_summary = tk.Label(
             summary_frame,
             text="Nhấn 'Bắt đầu so sánh' để đối chiếu tốc độ (time.perf_counter), số phép so sánh và số phép hoán đổi trên cùng bộ dữ liệu gốc.",
             font=("Segoe UI", 9, "bold"),
-            fg="#1B4F72",
-            bg="#EBF5FB",
+            fg="#1E40AF",
+            bg=COLOR_SUMMARY_BG,
             padx=10,
             pady=6,
         )
@@ -906,10 +1009,12 @@ class SortingVisualizerGUI:
         n = len(arr)
         min_val = min(arr)
         max_val = max(arr)
+        has_negative = min_val < 0
 
         margin_x = 18
         margin_top = 26
-        margin_bottom = 38
+        # Chừa thêm khoảng trống dưới cột âm để nhãn số không chồng lên mũi tên thao tác
+        margin_bottom = 52 if has_negative else 38
 
         usable_width = width - (2 * margin_x)
         usable_height = height - margin_top - margin_bottom
@@ -921,8 +1026,6 @@ class SortingVisualizerGUI:
 
         font_size = 8 if n <= 25 else (7 if n <= 45 else 6)
         show_labels = (n <= 50) if width >= 700 else (n <= 30)
-
-        has_negative = min_val < 0
 
         if not has_negative:
             scale_max = max_val if max_val > 0 else 1.0
@@ -1204,10 +1307,6 @@ class SortingVisualizerGUI:
 
     def generate_random_array(self, size_entry=None):
         """Sinh mảng theo số lượng n, chế độ phân phối và tùy chọn số thực/số âm."""
-        self.stop_animation()
-        self.update_counters(0, 0)
-        self.highlight_code_line(None)
-
         target_entry = size_entry if size_entry is not None else self.entry_size
         raw_n = target_entry.get().strip()
         mode = self.distribution_var.get()
@@ -1224,16 +1323,16 @@ class SortingVisualizerGUI:
             messagebox.showwarning("Dữ liệu không hợp lệ", str(err))
             return
 
+        self.stop_animation()
+        self.update_counters(0, 0)
+        self.highlight_code_line(None)
+
         self._sync_array_display(
             arr, f"Trạng thái: Đã tạo mảng '{mode}' ({len(arr)} phần tử)"
         )
 
     def load_manual_array(self, manual_entry=None):
         """Đọc dãy số người dùng nhập (hỗ trợ số thực & số âm) và vẽ cột."""
-        self.stop_animation()
-        self.update_counters(0, 0)
-        self.highlight_code_line(None)
-
         target_entry = manual_entry if manual_entry is not None else self.entry_manual
         raw_text = target_entry.get()
         try:
@@ -1241,6 +1340,10 @@ class SortingVisualizerGUI:
         except ValueError as err:
             messagebox.showwarning("Lỗi nhập mảng thủ công", str(err))
             return
+
+        self.stop_animation()
+        self.update_counters(0, 0)
+        self.highlight_code_line(None)
 
         self._sync_array_display(
             arr, f"Trạng thái: Đã nạp mảng thủ công ({len(arr)} phần tử)"
@@ -1258,15 +1361,15 @@ class SortingVisualizerGUI:
         if not file_path:
             return
 
-        self.stop_animation()
-        self.update_counters(0, 0)
-        self.highlight_code_line(None)
-
         try:
             arr = self.data_manager.load_from_file(file_path)
         except ValueError as err:
             messagebox.showerror("Lỗi đọc tệp dữ liệu", str(err))
             return
+
+        self.stop_animation()
+        self.update_counters(0, 0)
+        self.highlight_code_line(None)
 
         self._sync_array_display(
             arr, f"Trạng thái: Đã nạp {len(arr)} phần tử từ tệp ngoài"
@@ -1409,6 +1512,9 @@ class SortingVisualizerGUI:
         """Đi tới đúng 1 bước (Step Forward): đọc từ history nếu đã có, ngược lại gọi next()."""
         if not self.data_manager.original_array:
             messagebox.showinfo("Thông báo", "Chưa có dữ liệu mảng để sắp xếp!")
+            return
+
+        if self.is_finished and self.current_step >= len(self.history) - 1:
             return
 
         algo_name = self.algorithm_var.get()
@@ -1641,10 +1747,14 @@ class SortingVisualizerGUI:
                     line1,
                 )
                 self.lbl_cmp_stats_1.config(
-                    text=f"So sánh: {cmp1}  |  Hoán đổi/Gán: {swp1}  |  Thời gian CPU: {self.compare_bench_1['time_ms']:.3f} ms"
+                    text=f"So sánh: {cmp1}  |  Hoán đổi/Gán: {swp1}  |  Thời gian CPU: đang chạy..."
                 )
             except StopIteration:
                 self.compare_done_1 = True
+                b1 = self.compare_bench_1
+                self.lbl_cmp_stats_1.config(
+                    text=f"So sánh: {b1['comparisons']}  |  Hoán đổi/Gán: {b1['swaps']}  |  Thời gian CPU: {b1['time_ms']:.4f} ms"
+                )
 
         if not self.compare_done_2 and self.compare_gen_2 is not None:
             try:
@@ -1658,10 +1768,14 @@ class SortingVisualizerGUI:
                     line2,
                 )
                 self.lbl_cmp_stats_2.config(
-                    text=f"So sánh: {cmp2}  |  Hoán đổi/Gán: {swp2}  |  Thời gian CPU: {self.compare_bench_2['time_ms']:.3f} ms"
+                    text=f"So sánh: {cmp2}  |  Hoán đổi/Gán: {swp2}  |  Thời gian CPU: đang chạy..."
                 )
             except StopIteration:
                 self.compare_done_2 = True
+                b2 = self.compare_bench_2
+                self.lbl_cmp_stats_2.config(
+                    text=f"So sánh: {b2['comparisons']}  |  Hoán đổi/Gán: {b2['swaps']}  |  Thời gian CPU: {b2['time_ms']:.4f} ms"
+                )
 
         if self.compare_done_1 and self.compare_done_2:
             self.compare_running = False
@@ -1679,8 +1793,8 @@ class SortingVisualizerGUI:
             )
             self.lbl_compare_summary.config(
                 text=(
-                    f"Hoàn tất đối chiếu!  {b1['algorithm']}: {b1['time_ms']:.3f} ms ({b1['comparisons']} so sánh, {b1['swaps']} hoán đổi/gán)  "
-                    f"VS  {b2['algorithm']}: {b2['time_ms']:.3f} ms ({b2['comparisons']} so sánh, {b2['swaps']} hoán đổi/gán)  "
+                    f"Hoàn tất đối chiếu!  {b1['algorithm']}: {b1['time_ms']:.4f} ms ({b1['comparisons']} so sánh, {b1['swaps']} hoán đổi/gán)  "
+                    f"VS  {b2['algorithm']}: {b2['time_ms']:.4f} ms ({b2['comparisons']} so sánh, {b2['swaps']} hoán đổi/gán)  "
                     f"-> Nhanh hơn: {faster}"
                 )
             )

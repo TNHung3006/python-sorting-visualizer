@@ -54,8 +54,12 @@ class SortingAlgorithmsTest(unittest.TestCase):
 
     def test_load_from_file_txt_and_csv(self):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        arr_txt_path = os.path.join(base_dir, "sample_data", "sample_array.txt")
         txt_path = os.path.join(base_dir, "sample_data", "sample_float.txt")
         csv_path = os.path.join(base_dir, "sample_data", "sample_float_negative.csv")
+
+        arr_sample = self.dm.load_from_file(arr_txt_path)
+        self.assertEqual(len(arr_sample), 15)
 
         arr_txt = self.dm.load_from_file(txt_path)
         self.assertEqual(len(arr_txt), 15)
@@ -126,12 +130,21 @@ class SortingAlgorithmsTest(unittest.TestCase):
     def test_benchmark_algorithm_fair_deepcopy(self):
         original = [30, 10, -5.5, 20, 0, 15.2, -10]
         snapshot = list(original)
-        for algo_name in ALGORITHMS:
-            result = benchmark_algorithm(algo_name, original)
-            self.assertEqual(original, snapshot)  # Không làm biến đổi mảng gốc
-            self.assertEqual(result["sorted_array"], sorted(original))
-            self.assertGreaterEqual(result["time_ms"], 0.0)
-            self.assertGreater(result["comparisons"], 0)
+        for algo_name, algo_func in ALGORITHMS.items():
+            for descending in (False, True):
+                result = benchmark_algorithm(algo_name, original, descending=descending)
+                self.assertEqual(original, snapshot)  # Không làm biến đổi mảng gốc
+                self.assertEqual(result["sorted_array"], sorted(original, reverse=descending))
+                self.assertGreaterEqual(result["time_ms"], 0.0)
+                self.assertGreater(result["comparisons"], 0)
+
+                # Đảm bảo bộ đếm thuần khớp tuyệt đối với bộ đếm của Generator mô phỏng
+                gen_arr = list(original)
+                last_step = None
+                for step in algo_func(gen_arr, descending=descending):
+                    last_step = step
+                self.assertEqual(result["comparisons"], last_step[2])
+                self.assertEqual(result["swaps"], last_step[3])
 
 
 if __name__ == "__main__":

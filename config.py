@@ -52,6 +52,14 @@ COLOR_BAR_OUTLINE = "#2C3E50"
 COLOR_TEXT = "#1B2631"
 COLOR_ZERO_LINE = "#7F8C8D"
 
+# Tông nền giao diện sáng hiện đại (Flat Light)
+COLOR_APP_BG = "#F1F5F9"
+COLOR_PANEL_BG = "#F8FAFC"
+COLOR_STATS_BG = "#EEF2F7"
+COLOR_SUMMARY_BG = "#EFF6FF"
+COLOR_BORDER = "#CBD5E1"
+COLOR_MUTED_TEXT = "#475569"
+
 COLOR_CODE_BG = "#1E1E1E"
 COLOR_CODE_FG = "#D4D4D4"
 COLOR_CODE_HIGHLIGHT = "#264F78"
@@ -139,7 +147,7 @@ PSEUDOCODE_BY_LANG = {
             "      if (needSwap(a[j], a[j + 1])) {",
             "        swap(a[j], a[j + 1]);",
             "        swapped = true;   // Đã đổi",
-            "    } if (!swapped) break;// Dừng sớm",
+            "    } if (!swapped) break; // Dừng sớm",
             "  }                       // Hoàn tất",
         ],
         "Selection Sort": [
@@ -201,7 +209,7 @@ PSEUDOCODE_BY_LANG = {
             "      if (needSwap(a[j], a[j + 1])) {",
             "        swap(a, j, j + 1);",
             "        swapped = true;   // Đã đổi",
-            "    } if (!swapped) break;// Dừng sớm",
+            "    } if (!swapped) break; // Dừng sớm",
             "  }                       // Hoàn tất",
         ],
         "Selection Sort": [

@@ -35,6 +35,7 @@ sort/
 ├── visualizer_gui.py               # Giao diện Tkinter 2 Tab (Mô phỏng + Code Panel + Step Back | So sánh 2 thuật toán)
 ├── sample_data/                    # Dữ liệu mẫu kiểm thử (.txt / .csv)
 │   ├── sample_array.txt
+│   ├── sample_float.txt
 │   └── sample_float_negative.csv
 └── tests/                          # Bộ kiểm thử tổng thể (Unit Tests)
     └── test_sorting.py
