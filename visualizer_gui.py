@@ -1,1691 +1,636 @@
-"""
-Mô-đun giao diện đồ họa người dùng và hiển thị hoạt ảnh (visualizer_gui.py).
-Bao gồm 2 Tab (ttk.Notebook):
-  - Tab 1 (Mô phỏng trực quan): Đủ 5 thuật toán, phân phối mảng (Ngẫu nhiên / Gần sắp xếp / Đảo ngược),
-    hỗ trợ số thực/số âm, nạp tệp (.txt/.csv), điều khiển tốc độ 1-1000ms, Bắt đầu / Tạm dừng /
-    Quay lùi (Step Back) / Bước tới (Step Forward) / Đặt lại, bộ đếm thông số và khung Code Panel đồng bộ.
-  - Tab 2 (So sánh 2 thuật toán): Chạy đua song song 2 thuật toán bất kỳ trên cùng bản sao mảng gốc
-    (copy.deepcopy), đối chiếu thời gian thực thi thực tế (time.perf_counter), Comparisons và Swaps.
-"""
+"""SortLab — giao diện Tkinter cho các generator sắp xếp."""
 
-import copy
+from dataclasses import dataclass
+from pathlib import Path
 import re
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog, font as tkfont
+from tkinter import filedialog, messagebox
+from typing import Iterator
 
-from config import (
-    WINDOW_TITLE,
-    WINDOW_WIDTH,
-    WINDOW_HEIGHT,
-    CANVAS_WIDTH,
-    CANVAS_HEIGHT,
-    COMPARE_CANVAS_WIDTH,
-    COMPARE_CANVAS_HEIGHT,
-    MIN_SIZE,
-    MAX_SIZE,
-    DEFAULT_SIZE,
-    DISTRIBUTION_MODES,
-    SORT_ORDERS,
-    MIN_DELAY_MS,
-    MAX_DELAY_MS,
-    DEFAULT_DELAY_MS,
-    COLOR_DEFAULT,
-    COLOR_COMPARING,
-    COLOR_SWAPPING,
-    COLOR_KEY,
-    COLOR_LEFT_HALF,
-    COLOR_RIGHT_HALF,
-    COLOR_PIVOT,
-    COLOR_SORTED,
-    COLOR_CANVAS_BG,
-    COLOR_BAR_OUTLINE,
-    COLOR_TEXT,
-    COLOR_ZERO_LINE,
-    COLOR_CODE_BG,
-    COLOR_CODE_FG,
-    COLOR_CODE_HIGHLIGHT,
-    COLOR_CODE_LINENUM,
-    COLOR_CODE_KEYWORD,
-    COLOR_CODE_DEF,
-    COLOR_CODE_FUNC,
-    COLOR_CODE_NUMBER,
-    COLOR_CODE_COMMENT,
-    CODE_LANGUAGES,
-    PSEUDOCODE_BY_LANG,
-)
+import config as cfg
 from data_manager import DataManager, format_number
 from sorting_algorithms import ALGORITHMS, benchmark_algorithm
+from sortlab_chart import BarChart
+from sortlab_widgets import Button, Card, Choice, DARK, LIGHT, Slider, font, label, rounded
 
 
-class RoundedButton(tk.Canvas):
-    """Nút bấm bo góc hiện đại bằng Tkinter Canvas, có hiệu ứng Hover/Click và trạng thái Disabled sắc nét."""
+@dataclass
+class RaceLane:
+    benchmark: dict
+    steps: Iterator | None
+    frame: tuple | None = None
 
-    def __init__(
-        self,
-        parent,
-        text: str,
-        command=None,
-        bg: str = "#3498DB",
-        hover_bg: str = "#2980B9",
-        fg: str = "#FFFFFF",
-        disabled_bg: str = "#E2E8F0",
-        disabled_fg: str = "#94A3B8",
-        font: tuple = ("Segoe UI", 9, "bold"),
-        padx: int = 12,
-        height: int = 28,
-        radius: int = 8,
-        state: str = tk.NORMAL,
-    ):
-        self._text = text
-        self._command = command
-        self._bg = bg
-        self._hover_bg = hover_bg
-        self._fg = fg
-        self._disabled_bg = disabled_bg
-        self._disabled_fg = disabled_fg
-        self._font = font
-        self._padx = padx
-        self._height = height
-        self._radius = radius
-        self._state = state
-        self._hovered = False
 
-        parent_bg = parent.cget("bg")
-        f_obj = tkfont.Font(font=font)
-        width = max(56, f_obj.measure(text) + 2 * padx)
-
-        super().__init__(
-            parent,
-            width=width,
-            height=height,
-            bg=parent_bg,
-            highlightthickness=0,
-            bd=0,
-        )
-        self._width = width
-        self._draw()
-
-        self.bind("<Enter>", self._on_enter)
-        self.bind("<Leave>", self._on_leave)
-        self.bind("<Button-1>", self._on_press)
-        self.bind("<ButtonRelease-1>", self._on_release)
-
-    def _draw(self, pressed: bool = False):
-        self.delete("all")
-        w, h, r = self._width, self._height, min(self._radius, self._height // 2)
-
-        if self._state == tk.DISABLED:
-            fill = self._disabled_bg
-            text_color = self._disabled_fg
-            self.configure(cursor="")
-        else:
-            fill = self._hover_bg if (self._hovered or pressed) else self._bg
-            text_color = self._fg
-            self.configure(cursor="hand2")
-
-        # Vẽ hình chữ nhật bo tròn sắc nét bằng 4 góc tròn + 2 hình chữ nhật giao nhau
-        self.create_oval(0, 0, 2 * r, 2 * r, fill=fill, outline=fill)
-        self.create_oval(w - 2 * r, 0, w, 2 * r, fill=fill, outline=fill)
-        self.create_oval(0, h - 2 * r, 2 * r, h, fill=fill, outline=fill)
-        self.create_oval(w - 2 * r, h - 2 * r, w, h, fill=fill, outline=fill)
-        self.create_rectangle(r, 0, w - r, h, fill=fill, outline=fill)
-        self.create_rectangle(0, r, w, h - r, fill=fill, outline=fill)
-
-        offset_y = 1 if pressed else 0
-        self.create_text(
-            w / 2,
-            h / 2 + offset_y,
-            text=self._text,
-            fill=text_color,
-            font=self._font,
-        )
-
-    def _on_enter(self, _event):
-        if self._state != tk.DISABLED:
-            self._hovered = True
-            self._draw()
-
-    def _on_leave(self, _event):
-        self._hovered = False
-        self._draw()
-
-    def _on_press(self, _event):
-        if self._state != tk.DISABLED:
-            self._draw(pressed=True)
-
-    def _on_release(self, event):
-        if self._state != tk.DISABLED:
-            inside = 0 <= event.x <= self._width and 0 <= event.y <= self._height
-            self._draw(pressed=False)
-            if inside and self._command:
-                self._command()
-
-    def config(self, **kwargs):
-        redraw = False
-        if "state" in kwargs:
-            self._state = kwargs.pop("state")
-            if self._state == tk.DISABLED:
-                self._hovered = False
-            redraw = True
-        if "text" in kwargs:
-            self._text = kwargs.pop("text")
-            f_obj = tkfont.Font(font=self._font)
-            new_w = max(self._width, f_obj.measure(self._text) + 2 * self._padx)
-            if new_w != self._width:
-                self._width = new_w
-                super().configure(width=new_w)
-            redraw = True
-        if kwargs:
-            super().configure(**kwargs)
-        if redraw:
-            self._draw()
-
-    configure = config
+def explain(algorithm, descending, frame):
+    """Diễn giải sự kiện hiện tại, không chạy trước generator khi xem lại lịch sử."""
+    values, colors, _, _, line = frame
+    if line is None:
+        return 'Nhấn Bắt đầu để chạy tự động hoặc dùng nút bước tới để xem từng thao tác.'
+    if line == len(cfg.PSEUDOCODE[algorithm])-1:
+        return 'Đã sắp xếp xong. Kéo thanh lịch sử để xem lại các bước vừa thực hiện.'
+    if algorithm == 'Bubble Sort':
+        if line == 4:
+            i = colors.index(cfg.COLOR_COMPARING)
+            a, b = values[i:i+2]
+            action = 'sẽ đổi chỗ' if (a < b if descending else a > b) else 'đã đúng thứ tự'
+            return (f'So sánh hai vị trí {i} và {i+1}.\n'
+                    f'Hai giá trị {format_number(a)} và {format_number(b)} {action}.')
+        if line == 5:
+            return 'Đã đổi chỗ hai phần tử liền kề để đưa chúng về đúng thứ tự.'
+        return 'Không có lần đổi chỗ nào trong lượt này nên có thể dừng sớm.'
+    if algorithm == 'Selection Sort':
+        target = 'lớn nhất' if descending else 'nhỏ nhất'
+        return {1: 'Đã đặt phần tử được chọn vào đúng vị trí.',
+                2: f'Chọn phần tử đầu đoạn chưa xếp làm mốc {target} tạm thời.',
+                4: f'So sánh cột vàng với mốc màu cam để tìm giá trị {target}.',
+                5: f'Cập nhật mốc {target} tạm thời ở cột màu cam.',
+                7: 'Đổi chỗ phần tử được chọn với phần tử đầu đoạn chưa xếp.'}[line]
+    if algorithm == 'Insertion Sort':
+        return {2: 'Lưu giá trị ở cột tím làm khóa cần chèn.',
+                4: 'So sánh phần tử màu vàng với khóa đã lưu để tìm vị trí chèn.',
+                5: 'Dịch phần tử sang phải một vị trí để dành chỗ cho khóa.',
+                8: 'Đặt khóa vào vị trí phù hợp trong đoạn đã xếp.'}[line]
+    if algorithm == 'Merge Sort':
+        if line == 5:
+            return ('Bắt đầu trộn hai nửa đã xếp.' if cfg.COLOR_LEFT_HALF in colors
+                    else 'Đã trộn xong đoạn màu xanh lá.')
+        return {2: 'Chia đoạn đang xét thành hai nửa: bên trái màu xanh, bên phải màu cam.',
+                6: 'So sánh hai phần tử tiếp theo từ hai nửa đã xếp.',
+                7: 'Ghi phần tử từ nửa trái vào mảng.',
+                8: 'Ghi phần tử từ nửa phải vào mảng.',
+                9: 'Ghi phần tử còn lại của nửa chưa hết vào mảng.'}[line]
+    return {1: 'Đoạn chỉ còn một phần tử nên đã đúng vị trí.',
+            2: 'Chọn phần tử cuối đoạn làm chốt (cột tím).',
+            5: 'So sánh phần tử màu vàng với chốt màu tím.',
+            6: 'Đổi chỗ để đưa phần tử vừa xét về phía trước chốt.',
+            7: 'Đặt chốt vào vị trí cuối cùng giữa hai phần của đoạn.'}[line]
 
 
 class SortingVisualizerGUI:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title(WINDOW_TITLE)
-        self.root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
-        self.root.resizable(False, False)
-
-        # Bộ quản lý dữ liệu dùng chung cho cả 2 Tab
+        root.title(cfg.WINDOW_TITLE)
+        root.minsize(1040, 610)
+        width = min(cfg.WINDOW_WIDTH, root.winfo_screenwidth()-48)
+        height = min(cfg.WINDOW_HEIGHT, root.winfo_screenheight()-96)
+        root.geometry(f'{width}x{height}')
+        self.theme = LIGHT
+        self.comparing = False
+        self.expanded = False
+        self.timer = None
+        self.delay = cfg.DEFAULT_DELAY_MS
         self.data_manager = DataManager()
-
-        # Trạng thái điều phối Tab 1 (Mô phỏng đơn + History Step Back)
-        self.sort_generator = None
-        self.after_id = None
-        self.is_running = False
-        self.is_paused = False
-        self.is_finished = False
-        self.delay_ms = DEFAULT_DELAY_MS
-        self.comparisons = 0
-        self.swaps = 0
-        self.history: list[tuple] = []
-        self.current_step = -1
-        self.current_active_line: int | None = None
-
-        # Trạng thái điều phối Tab 2 (So sánh 2 thuật toán)
-        self.compare_after_id = None
-        self.compare_running = False
-        self.compare_paused = False
-        self.compare_delay_ms = DEFAULT_DELAY_MS
-        self.compare_gen_1 = None
-        self.compare_gen_2 = None
-        self.compare_done_1 = False
-        self.compare_done_2 = False
-        self.compare_bench_1 = None
-        self.compare_bench_2 = None
-
-        # Dựng giao diện 2 Tab
-        self.setup_ui()
-
-        # Khởi tạo mảng mặc định và đồng bộ cả 2 Tab
+        self.size = tk.StringVar(root, str(cfg.DEFAULT_SIZE))
+        self.distribution = tk.StringVar(root, cfg.DISTRIBUTION_MODES[0])
+        self.float_neg = tk.BooleanVar(root, False)
+        self.algorithm = tk.StringVar(root, 'Bubble Sort')
+        self.order = tk.StringVar(root, cfg.SORT_ORDERS[0])
+        self.language = tk.StringVar(root, cfg.CODE_LANGUAGES[0])
+        self.racers = [tk.StringVar(root, name) for name in ('Bubble Sort', 'Quick Sort')]
+        self.history = []
+        self.lanes = []
+        self._build()
         self.generate_random_array()
-        self.load_code_panel(self.algorithm_var.get())
 
-    # =========================================================================
-    # 1. XÂY DỰNG GIAO DIỆN 2 TAB (MÔ PHỎNG TRỰC QUAN & SO SÁNH 2 THUẬT TOÁN)
-    # =========================================================================
-    def setup_ui(self):
-        self.notebook = ttk.Notebook(self.root)
-        self.notebook.pack(fill=tk.BOTH, expand=True, padx=8, pady=6)
-
-        self.tab_single = tk.Frame(self.notebook)
-        self.tab_compare = tk.Frame(self.notebook)
-
-        self.notebook.add(self.tab_single, text="  Mô phỏng trực quan (5 Thuật toán)  ")
-        self.notebook.add(self.tab_compare, text="  So sánh tốc độ 2 Thuật toán  ")
-        self.notebook.bind("<<NotebookTabChanged>>", self.on_tab_change)
-
-        self._setup_single_tab()
-        self._setup_compare_tab()
-
-    def _setup_single_tab(self):
-        """Dựng giao diện Tab 1: Bảng điều khiển, Bộ đếm, Legend, Canvas và Code Panel."""
-        control_frame = tk.LabelFrame(
-            self.tab_single,
-            text=" Bảng Điều Khiển ",
-            font=("Segoe UI", 10, "bold"),
-            padx=10,
-            pady=5,
-        )
-        control_frame.pack(fill=tk.X, padx=10, pady=(6, 4))
-
-        # --- Hàng 1: Chọn thuật toán & 5 nút điều hướng luồng chạy ---
-        row1 = tk.Frame(control_frame)
-        row1.pack(fill=tk.X, pady=3)
-
-        tk.Label(row1, text="Thuật toán:", font=("Segoe UI", 9, "bold")).pack(
-            side=tk.LEFT, padx=(0, 6)
-        )
-
-        self.algorithm_var = tk.StringVar(value="Bubble Sort")
-        self.combo_algorithm = ttk.Combobox(
-            row1,
-            textvariable=self.algorithm_var,
-            values=list(ALGORITHMS.keys()),
-            state="readonly",
-            width=16,
-            font=("Segoe UI", 9),
-        )
-        self.combo_algorithm.pack(side=tk.LEFT, padx=(0, 12))
-        self.combo_algorithm.bind("<<ComboboxSelected>>", self.on_algorithm_change)
-
-        tk.Label(row1, text="Chiều sắp xếp:", font=("Segoe UI", 9, "bold")).pack(
-            side=tk.LEFT, padx=(0, 5)
-        )
-        self.order_var = tk.StringVar(value=SORT_ORDERS[0])
-        self.combo_order = ttk.Combobox(
-            row1,
-            textvariable=self.order_var,
-            values=SORT_ORDERS,
-            state="readonly",
-            width=10,
-            font=("Segoe UI", 9),
-        )
-        self.combo_order.pack(side=tk.LEFT, padx=(0, 12))
-        self.combo_order.bind("<<ComboboxSelected>>", self.on_order_change)
-
-        # 5 nút điều khiển bo góc hiện đại đặt bên phải
-        self.btn_reset = RoundedButton(
-            row1,
-            text="Đặt lại",
-            bg="#6B7280",
-            hover_bg="#4B5563",
-            padx=12,
-            command=self.reset_array,
-        )
-        self.btn_reset.pack(side=tk.RIGHT, padx=(4, 0))
-
-        self.btn_step_forward = RoundedButton(
-            row1,
-            text="Bước tới ▶",
-            bg="#2563EB",
-            hover_bg="#1D4ED8",
-            padx=12,
-            command=self.step_forward,
-        )
-        self.btn_step_forward.pack(side=tk.RIGHT, padx=4)
-
-        self.btn_step_back = RoundedButton(
-            row1,
-            text="◀ Quay lùi",
-            bg="#64748B",
-            hover_bg="#475569",
-            padx=12,
-            state=tk.DISABLED,
-            command=self.step_back,
-        )
-        self.btn_step_back.pack(side=tk.RIGHT, padx=4)
-
-        self.btn_pause = RoundedButton(
-            row1,
-            text="Tạm dừng",
-            bg="#F59E0B",
-            hover_bg="#D97706",
-            padx=12,
-            state=tk.DISABLED,
-            command=self.toggle_pause,
-        )
-        self.btn_pause.pack(side=tk.RIGHT, padx=4)
-
-        self.btn_start = RoundedButton(
-            row1,
-            text="Bắt đầu",
-            bg="#22C55E",
-            hover_bg="#16A34A",
-            padx=14,
-            command=self.start_sort,
-        )
-        self.btn_start.pack(side=tk.RIGHT, padx=4)
-
-        # --- Hàng 2: Khởi tạo mảng (Ngẫu nhiên/Phân phối), Nhập thủ công & Mở tệp ---
-        row2 = tk.Frame(control_frame)
-        row2.pack(fill=tk.X, pady=3)
-
-        tk.Label(row2, text=f"n ({MIN_SIZE}-{MAX_SIZE}):", font=("Segoe UI", 9)).pack(
-            side=tk.LEFT, padx=(0, 4)
-        )
-        self.entry_size = ttk.Entry(row2, width=5, font=("Segoe UI", 9))
-        self.entry_size.insert(0, str(DEFAULT_SIZE))
-        self.entry_size.pack(side=tk.LEFT, padx=(0, 6))
-
-        self.distribution_var = tk.StringVar(value=DISTRIBUTION_MODES[0])
-        self.combo_distribution = ttk.Combobox(
-            row2,
-            textvariable=self.distribution_var,
-            values=DISTRIBUTION_MODES,
-            state="readonly",
-            width=12,
-            font=("Segoe UI", 9),
-        )
-        self.combo_distribution.pack(side=tk.LEFT, padx=(0, 6))
-        self.combo_distribution.bind(
-            "<<ComboboxSelected>>", lambda e: self.generate_random_array()
-        )
-
-        self.allow_float_neg_var = tk.BooleanVar(value=False)
-        self.chk_float_neg = tk.Checkbutton(
-            row2,
-            text="Số thực/Âm",
-            variable=self.allow_float_neg_var,
-            font=("Segoe UI", 9),
-            command=self.generate_random_array,
-        )
-        self.chk_float_neg.pack(side=tk.LEFT, padx=(0, 6))
-
-        self.btn_random = RoundedButton(
-            row2,
-            text="Tạo mảng",
-            bg="#0EA5E9",
-            hover_bg="#0284C7",
-            padx=10,
-            height=26,
-            command=self.generate_random_array,
-        )
-        self.btn_random.pack(side=tk.LEFT, padx=(0, 10))
-
-        tk.Label(row2, text="Thủ công:", font=("Segoe UI", 9)).pack(
-            side=tk.LEFT, padx=(0, 4)
-        )
-        self.entry_manual = ttk.Entry(row2, font=("Segoe UI", 9))
-        self.entry_manual.pack(side=tk.LEFT, padx=(0, 5), fill=tk.X, expand=True)
-
-        self.btn_manual = RoundedButton(
-            row2,
-            text="Nhập",
-            bg="#9333EA",
-            hover_bg="#7E22CE",
-            padx=10,
-            height=26,
-            command=self.load_manual_array,
-        )
-        self.btn_manual.pack(side=tk.LEFT, padx=(0, 5))
-
-        self.btn_open_file = RoundedButton(
-            row2,
-            text="Mở tệp (.txt/.csv)",
-            bg="#14B8A6",
-            hover_bg="#0D9488",
-            padx=10,
-            height=26,
-            command=self.load_array_from_file,
-        )
-        self.btn_open_file.pack(side=tk.LEFT)
-
-        # --- Hàng 3: Thanh trượt tốc độ (1 - 1000 ms) & Bộ đếm bước lịch sử ---
-        row3 = tk.Frame(control_frame)
-        row3.pack(fill=tk.X, pady=(3, 1))
-
-        tk.Label(
-            row3,
-            text=f"Tốc độ (Delay {MIN_DELAY_MS}–{MAX_DELAY_MS} ms):",
-            font=("Segoe UI", 9),
-        ).pack(side=tk.LEFT, padx=(0, 6))
-
-        tk.Label(row3, text="Nhanh", font=("Segoe UI", 8, "italic"), fg="#566573").pack(
-            side=tk.LEFT, padx=(0, 4)
-        )
-
-        self.speed_var = tk.IntVar(value=DEFAULT_DELAY_MS)
-        self.scale_speed = ttk.Scale(
-            row3,
-            from_=MIN_DELAY_MS,
-            to=MAX_DELAY_MS,
-            orient=tk.HORIZONTAL,
-            variable=self.speed_var,
-            length=320,
-            command=self.on_speed_change,
-        )
-        self.scale_speed.pack(side=tk.LEFT, padx=4)
-
-        tk.Label(row3, text="Chậm", font=("Segoe UI", 8, "italic"), fg="#566573").pack(
-            side=tk.LEFT, padx=(4, 10)
-        )
-
-        self.lbl_speed_value = tk.Label(
-            row3,
-            text=f"{DEFAULT_DELAY_MS} ms",
-            font=("Segoe UI", 9, "bold"),
-            fg="#1F618D",
-            width=8,
-            anchor="w",
-        )
-        self.lbl_speed_value.pack(side=tk.LEFT)
-
-        self.lbl_step_info = tk.Label(
-            row3,
-            text="Lịch sử bước: 0 / 0",
-            font=("Segoe UI", 9, "bold"),
-            fg="#2C3E50",
-        )
-        self.lbl_step_info.pack(side=tk.RIGHT, padx=(10, 0))
-
-        # --- Thanh thống kê bộ đếm thời gian thực ---
-        stats_frame = tk.Frame(self.tab_single, bg="#F4F6F7", bd=1, relief=tk.GROOVE)
-        stats_frame.pack(fill=tk.X, padx=10, pady=(2, 3))
-
-        self.lbl_comparisons = tk.Label(
-            stats_frame,
-            text="So sánh (Comparisons): 0",
-            font=("Segoe UI", 9, "bold"),
-            fg="#1B4F72",
-            bg="#F4F6F7",
-            padx=10,
-            pady=3,
-        )
-        self.lbl_comparisons.pack(side=tk.LEFT)
-
-        tk.Label(stats_frame, text="|", bg="#F4F6F7", fg="#ABB2B9").pack(side=tk.LEFT)
-
-        self.lbl_swaps = tk.Label(
-            stats_frame,
-            text="Hoán đổi / Gán (Swaps): 0",
-            font=("Segoe UI", 9, "bold"),
-            fg="#922B21",
-            bg="#F4F6F7",
-            padx=10,
-            pady=3,
-        )
-        self.lbl_swaps.pack(side=tk.LEFT)
-
-        self.lbl_status = tk.Label(
-            stats_frame,
-            text="Trạng thái: Sẵn sàng",
-            font=("Segoe UI", 9, "italic"),
-            fg="#2C3E50",
-            bg="#F4F6F7",
-            padx=10,
-            pady=3,
-        )
-        self.lbl_status.pack(side=tk.RIGHT)
-
-        # --- Thanh chú giải màu sắc (Legend) đầy đủ cho cả 5 thuật toán ---
-        legend_frame = tk.Frame(self.tab_single)
-        legend_frame.pack(fill=tk.X, padx=12, pady=(1, 3))
-
-        legend_items = [
-            ("Chưa xét", COLOR_DEFAULT),
-            ("Đang so sánh", COLOR_COMPARING),
-            ("Hoán đổi / Ghi đè", COLOR_SWAPPING),
-            ("Nửa Trái (Merge)", COLOR_LEFT_HALF),
-            ("Min / Nửa Phải", COLOR_RIGHT_HALF),
-            ("Key / Pivot", COLOR_PIVOT),
-            ("Đã sắp xếp", COLOR_SORTED),
-        ]
-        for label_text, color_hex in legend_items:
-            item = tk.Frame(legend_frame)
-            item.pack(side=tk.LEFT, padx=(0, 12))
-            box = tk.Canvas(
-                item,
-                width=12,
-                height=12,
-                bg=color_hex,
-                highlightthickness=1,
-                highlightbackground="#333",
-            )
-            box.pack(side=tk.LEFT, padx=(0, 4))
-            tk.Label(item, text=label_text, font=("Segoe UI", 8)).pack(side=tk.LEFT)
-
-        # --- Khu vực trung tâm: Trái = Canvas biểu đồ cột | Phải = Code Panel đồng bộ ---
-        workspace = tk.Frame(self.tab_single)
-        workspace.pack(fill=tk.BOTH, expand=True, padx=10, pady=(2, 8))
-
-        self.canvas = tk.Canvas(
-            workspace,
-            width=CANVAS_WIDTH,
-            height=CANVAS_HEIGHT,
-            bg=COLOR_CANVAS_BG,
-            highlightthickness=1,
-            highlightbackground="#BDC3C7",
-        )
-        self.canvas.pack(side=tk.LEFT, padx=(0, 8))
-
-        code_frame = tk.LabelFrame(
-            workspace,
-            text=" Mã minh họa đồng bộ (Code Panel) ",
-            font=("Segoe UI", 9, "bold"),
-            padx=6,
-            pady=5,
-        )
-        code_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        # Thanh chọn ngôn ngữ lập trình (Python / C++ / Java)
-        code_toolbar = tk.Frame(code_frame)
-        code_toolbar.pack(fill=tk.X, pady=(0, 4))
-
-        tk.Label(
-            code_toolbar,
-            text="Ngôn ngữ hiển thị:",
-            font=("Segoe UI", 8, "bold"),
-            fg="#34495E",
-        ).pack(side=tk.LEFT, padx=(2, 6))
-
-        self.code_lang_var = tk.StringVar(value=CODE_LANGUAGES[0])
-        self.combo_code_lang = ttk.Combobox(
-            code_toolbar,
-            textvariable=self.code_lang_var,
-            values=CODE_LANGUAGES,
-            state="readonly",
-            width=10,
-            font=("Segoe UI", 8, "bold"),
-        )
-        self.combo_code_lang.pack(side=tk.LEFT)
-        self.combo_code_lang.bind("<<ComboboxSelected>>", self.on_code_lang_change)
-
-        self.code_text = tk.Text(
-            code_frame,
-            width=50,
-            height=15,
-            bg=COLOR_CODE_BG,
-            fg=COLOR_CODE_FG,
-            font=("Consolas", 9),
-            relief=tk.FLAT,
-            padx=8,
-            pady=8,
-            spacing1=3,
-            spacing3=3,
-            wrap=tk.NONE,
-            state=tk.DISABLED,
-        )
-        self.code_text.pack(fill=tk.BOTH, expand=True)
-
-        # Cấu hình màu tô cú pháp (Syntax Highlighting chuẩn VS Code Dark+)
-        self.code_text.tag_configure("active_line", background=COLOR_CODE_HIGHLIGHT)
-        self.code_text.tag_configure("linenum", foreground=COLOR_CODE_LINENUM)
-        self.code_text.tag_configure("kw_def", foreground=COLOR_CODE_DEF, font=("Consolas", 9, "bold"))
-        self.code_text.tag_configure("keyword", foreground=COLOR_CODE_KEYWORD, font=("Consolas", 9, "bold"))
-        self.code_text.tag_configure("func", foreground=COLOR_CODE_FUNC)
-        self.code_text.tag_configure("number", foreground=COLOR_CODE_NUMBER)
-        self.code_text.tag_configure("comment", foreground=COLOR_CODE_COMMENT, font=("Consolas", 9, "italic"))
-        # Đảm bảo nền active_line nằm dưới màu chữ cú pháp để chữ vẫn rực rỡ khi sáng dòng
-        self.code_text.tag_lower("active_line")
-
-    def _setup_compare_tab(self):
-        """Dựng giao diện Tab 2: So sánh trực tiếp 2 thuật toán trên cùng bản sao mảng gốc."""
-        top_ctrl = tk.LabelFrame(
-            self.tab_compare,
-            text=" Thiết lập So sánh 2 Thuật toán (Cùng bộ dữ liệu gốc - Fair Benchmarking) ",
-            font=("Segoe UI", 10, "bold"),
-            padx=10,
-            pady=6,
-        )
-        top_ctrl.pack(fill=tk.X, padx=10, pady=(8, 4))
-
-        row1 = tk.Frame(top_ctrl)
-        row1.pack(fill=tk.X, pady=3)
-
-        tk.Label(row1, text="Thuật toán 1:", font=("Segoe UI", 9, "bold")).pack(
-            side=tk.LEFT, padx=(0, 5)
-        )
-        self.compare_algo_1_var = tk.StringVar(value="Bubble Sort")
-        self.combo_compare_1 = ttk.Combobox(
-            row1,
-            textvariable=self.compare_algo_1_var,
-            values=list(ALGORITHMS.keys()),
-            state="readonly",
-            width=15,
-            font=("Segoe UI", 9),
-        )
-        self.combo_compare_1.pack(side=tk.LEFT, padx=(0, 14))
-        self.combo_compare_1.bind("<<ComboboxSelected>>", self.reset_compare_view)
-
-        tk.Label(row1, text="Thuật toán 2:", font=("Segoe UI", 9, "bold")).pack(
-            side=tk.LEFT, padx=(0, 5)
-        )
-        self.compare_algo_2_var = tk.StringVar(value="Quick Sort")
-        self.combo_compare_2 = ttk.Combobox(
-            row1,
-            textvariable=self.compare_algo_2_var,
-            values=list(ALGORITHMS.keys()),
-            state="readonly",
-            width=15,
-            font=("Segoe UI", 9),
-        )
-        self.combo_compare_2.pack(side=tk.LEFT, padx=(0, 12))
-        self.combo_compare_2.bind("<<ComboboxSelected>>", self.reset_compare_view)
-
-        tk.Label(row1, text="Chiều:", font=("Segoe UI", 9, "bold")).pack(
-            side=tk.LEFT, padx=(0, 4)
-        )
-        self.compare_order_var = tk.StringVar(value=SORT_ORDERS[0])
-        self.combo_compare_order = ttk.Combobox(
-            row1,
-            textvariable=self.compare_order_var,
-            values=SORT_ORDERS,
-            state="readonly",
-            width=10,
-            font=("Segoe UI", 9),
-        )
-        self.combo_compare_order.pack(side=tk.LEFT, padx=(0, 12))
-        self.combo_compare_order.bind("<<ComboboxSelected>>", self.reset_compare_view)
-
-        tk.Label(row1, text="Tốc độ:", font=("Segoe UI", 9)).pack(
-            side=tk.LEFT, padx=(0, 4)
-        )
-        self.compare_speed_var = tk.IntVar(value=DEFAULT_DELAY_MS)
-        self.scale_compare_speed = ttk.Scale(
-            row1,
-            from_=MIN_DELAY_MS,
-            to=MAX_DELAY_MS,
-            orient=tk.HORIZONTAL,
-            variable=self.compare_speed_var,
-            length=140,
-            command=self.on_compare_speed_change,
-        )
-        self.scale_compare_speed.pack(side=tk.LEFT, padx=4)
-
-        self.lbl_compare_speed = tk.Label(
-            row1,
-            text=f"{DEFAULT_DELAY_MS} ms",
-            font=("Segoe UI", 9, "bold"),
-            fg="#1F618D",
-            width=7,
-            anchor="w",
-        )
-        self.lbl_compare_speed.pack(side=tk.LEFT, padx=(2, 10))
-
-        self.btn_compare_reset = RoundedButton(
-            row1,
-            text="Đặt lại",
-            bg="#6B7280",
-            hover_bg="#4B5563",
-            padx=12,
-            command=self.reset_compare_view,
-        )
-        self.btn_compare_reset.pack(side=tk.RIGHT, padx=(4, 0))
-
-        self.btn_compare_pause = RoundedButton(
-            row1,
-            text="Tạm dừng",
-            bg="#F59E0B",
-            hover_bg="#D97706",
-            padx=12,
-            state=tk.DISABLED,
-            command=self.toggle_compare_pause,
-        )
-        self.btn_compare_pause.pack(side=tk.RIGHT, padx=4)
-
-        self.btn_compare_start = RoundedButton(
-            row1,
-            text="Bắt đầu so sánh",
-            bg="#22C55E",
-            hover_bg="#16A34A",
-            padx=14,
-            command=self.start_compare,
-        )
-        self.btn_compare_start.pack(side=tk.RIGHT, padx=4)
-
-        # --- Hàng 2 (Tab 2): Khởi tạo mảng, phân phối, nhập thủ công & mở tệp đồng bộ ---
-        row2 = tk.Frame(top_ctrl)
-        row2.pack(fill=tk.X, pady=(4, 2))
-
-        tk.Label(row2, text=f"n ({MIN_SIZE}-{MAX_SIZE}):", font=("Segoe UI", 9)).pack(
-            side=tk.LEFT, padx=(0, 4)
-        )
-        self.cmp_entry_size = ttk.Entry(row2, width=5, font=("Segoe UI", 9))
-        self.cmp_entry_size.insert(0, str(DEFAULT_SIZE))
-        self.cmp_entry_size.pack(side=tk.LEFT, padx=(0, 6))
-
-        self.cmp_combo_distribution = ttk.Combobox(
-            row2,
-            textvariable=self.distribution_var,
-            values=DISTRIBUTION_MODES,
-            state="readonly",
-            width=12,
-            font=("Segoe UI", 9),
-        )
-        self.cmp_combo_distribution.pack(side=tk.LEFT, padx=(0, 6))
-        self.cmp_combo_distribution.bind(
-            "<<ComboboxSelected>>",
-            lambda e: self.generate_random_array(self.cmp_entry_size),
-        )
-
-        self.cmp_chk_float_neg = tk.Checkbutton(
-            row2,
-            text="Số thực/Âm",
-            variable=self.allow_float_neg_var,
-            font=("Segoe UI", 9),
-            command=lambda: self.generate_random_array(self.cmp_entry_size),
-        )
-        self.cmp_chk_float_neg.pack(side=tk.LEFT, padx=(0, 6))
-
-        self.btn_cmp_random = RoundedButton(
-            row2,
-            text="Tạo mảng",
-            bg="#0EA5E9",
-            hover_bg="#0284C7",
-            padx=10,
-            height=26,
-            command=lambda: self.generate_random_array(self.cmp_entry_size),
-        )
-        self.btn_cmp_random.pack(side=tk.LEFT, padx=(0, 10))
-
-        tk.Label(row2, text="Thủ công:", font=("Segoe UI", 9)).pack(
-            side=tk.LEFT, padx=(0, 4)
-        )
-        self.cmp_entry_manual = ttk.Entry(row2, font=("Segoe UI", 9))
-        self.cmp_entry_manual.pack(side=tk.LEFT, padx=(0, 5), fill=tk.X, expand=True)
-
-        self.btn_cmp_manual = RoundedButton(
-            row2,
-            text="Nhập",
-            bg="#9333EA",
-            hover_bg="#7E22CE",
-            padx=10,
-            height=26,
-            command=lambda: self.load_manual_array(self.cmp_entry_manual),
-        )
-        self.btn_cmp_manual.pack(side=tk.LEFT, padx=(0, 5))
-
-        self.btn_cmp_open_file = RoundedButton(
-            row2,
-            text="Mở tệp (.txt/.csv)",
-            bg="#14B8A6",
-            hover_bg="#0D9488",
-            padx=10,
-            height=26,
-            command=self.load_array_from_file,
-        )
-        self.btn_cmp_open_file.pack(side=tk.LEFT)
-
-        # --- Khu vực 2 Canvas song song ---
-        dual_frame = tk.Frame(self.tab_compare)
-        dual_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=4)
-
-        # Khung Trái (Thuật toán 1)
-        left_panel = tk.LabelFrame(
-            dual_frame,
-            text=" Biểu đồ Thuật toán 1 ",
-            font=("Segoe UI", 9, "bold"),
-            padx=6,
-            pady=6,
-        )
-        left_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 6))
-
-        self.lbl_cmp_title_1 = tk.Label(
-            left_panel,
-            text="Bubble Sort",
-            font=("Segoe UI", 10, "bold"),
-            fg="#1B4F72",
-        )
-        self.lbl_cmp_title_1.pack(anchor="w")
-
-        self.compare_canvas_1 = tk.Canvas(
-            left_panel,
-            width=COMPARE_CANVAS_WIDTH,
-            height=COMPARE_CANVAS_HEIGHT,
-            bg=COLOR_CANVAS_BG,
-            highlightthickness=1,
-            highlightbackground="#BDC3C7",
-        )
-        self.compare_canvas_1.pack(pady=4)
-
-        self.lbl_cmp_stats_1 = tk.Label(
-            left_panel,
-            text="So sánh: 0  |  Hoán đổi/Gán: 0  |  Thời gian CPU: -- ms",
-            font=("Segoe UI", 9, "bold"),
-            fg="#2C3E50",
-        )
-        self.lbl_cmp_stats_1.pack(anchor="w", pady=(2, 0))
-
-        # Khung Phải (Thuật toán 2)
-        right_panel = tk.LabelFrame(
-            dual_frame,
-            text=" Biểu đồ Thuật toán 2 ",
-            font=("Segoe UI", 9, "bold"),
-            padx=6,
-            pady=6,
-        )
-        right_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(6, 0))
-
-        self.lbl_cmp_title_2 = tk.Label(
-            right_panel,
-            text="Quick Sort",
-            font=("Segoe UI", 10, "bold"),
-            fg="#7D3C98",
-        )
-        self.lbl_cmp_title_2.pack(anchor="w")
-
-        self.compare_canvas_2 = tk.Canvas(
-            right_panel,
-            width=COMPARE_CANVAS_WIDTH,
-            height=COMPARE_CANVAS_HEIGHT,
-            bg=COLOR_CANVAS_BG,
-            highlightthickness=1,
-            highlightbackground="#BDC3C7",
-        )
-        self.compare_canvas_2.pack(pady=4)
-
-        self.lbl_cmp_stats_2 = tk.Label(
-            right_panel,
-            text="So sánh: 0  |  Hoán đổi/Gán: 0  |  Thời gian CPU: -- ms",
-            font=("Segoe UI", 9, "bold"),
-            fg="#2C3E50",
-        )
-        self.lbl_cmp_stats_2.pack(anchor="w", pady=(2, 0))
-
-        # --- Bảng tổng kết đối chiếu tốc độ ---
-        summary_frame = tk.Frame(self.tab_compare, bg="#EBF5FB", bd=1, relief=tk.GROOVE)
-        summary_frame.pack(fill=tk.X, padx=10, pady=(4, 8))
-
-        self.lbl_compare_summary = tk.Label(
-            summary_frame,
-            text="Nhấn 'Bắt đầu so sánh' để đối chiếu tốc độ (time.perf_counter), số phép so sánh và số phép hoán đổi trên cùng bộ dữ liệu gốc.",
-            font=("Segoe UI", 9, "bold"),
-            fg="#1B4F72",
-            bg="#EBF5FB",
-            padx=10,
-            pady=6,
-        )
-        self.lbl_compare_summary.pack(anchor="w")
-
-    # =========================================================================
-    # 2. HÀM VẼ CỘT ĐỘNG DÙNG CHUNG (HỖ TRỢ SỐ THỰC VÀ SỐ ÂM CÓ TRỤC 0)
-    # =========================================================================
-    def _render_bars_on_canvas(
-        self,
-        canvas: tk.Canvas,
-        width: int,
-        height: int,
-        arr: list[float],
-        color_list: list[str] | None = None,
-        active_line: int | None = None,
-    ):
-        """
-        Vẽ biểu đồ cột động lên Canvas bất kỳ.
-        - Hỗ trợ số thực (float) với định dạng nhãn gọn.
-        - Tự động vẽ trục 0 (baseline) khi mảng chứa số âm.
-        """
-        canvas.delete("all")
-        if not arr:
-            return
-
-        n = len(arr)
-        min_val = min(arr)
-        max_val = max(arr)
-
-        margin_x = 18
-        margin_top = 26
-        margin_bottom = 38
-
-        usable_width = width - (2 * margin_x)
-        usable_height = height - margin_top - margin_bottom
-        slot_width = usable_width / n
-        spacing = max(1.0, min(5.0, slot_width * 0.16))
-
-        if color_list is None:
-            color_list = [COLOR_DEFAULT] * n
-
-        font_size = 8 if n <= 25 else (7 if n <= 45 else 6)
-        show_labels = (n <= 50) if width >= 700 else (n <= 30)
-
-        has_negative = min_val < 0
-
-        if not has_negative:
-            scale_max = max_val if max_val > 0 else 1.0
-            y_zero = height - margin_bottom
-            for i, val in enumerate(arr):
-                x0 = margin_x + i * slot_width + (spacing / 2)
-                x1 = margin_x + (i + 1) * slot_width - (spacing / 2)
-                bar_h = (val / scale_max) * usable_height
-                y0 = y_zero - max(bar_h, 3)
-
-                canvas.create_rectangle(
-                    x0, y0, x1, y_zero,
-                    fill=color_list[i],
-                    outline=COLOR_BAR_OUTLINE,
-                    width=1,
-                )
-                if show_labels:
-                    canvas.create_text(
-                        (x0 + x1) / 2,
-                        y0 - 9,
-                        text=format_number(val),
-                        font=("Segoe UI", font_size, "bold"),
-                        fill=COLOR_TEXT,
-                    )
+    def _build(self):
+        t = self.theme
+        self.root.configure(bg=t.page)
+        self.page = tk.Frame(self.root, bg=t.page)
+        self.page.pack(fill='both', expand=True)
+        self._navigation()
+        self._toolbar()
+        self._controls()
+        self.workspace = tk.Frame(self.page, bg=t.page)
+        self.workspace.pack(fill='both', expand=True, padx=28)
+        self._simulation_panel()
+        self._comparison_panel()
+        self._layout()
+
+    def _navigation(self):
+        t = self.theme
+        nav = tk.Frame(self.page, bg=t.card, height=68)
+        nav.pack(fill='x')
+        nav.pack_propagate(False)
+        tk.Frame(self.page, bg=t.edge, height=1).pack(fill='x')
+        logo = tk.Canvas(nav, bg=t.card, width=40, height=40, highlightthickness=0)
+        logo.pack(side='left', padx=(28, 10))
+        rounded(logo, 1, 1, 38, 38, 11, '#4863EF')
+        for i, fill in enumerate(('#BACCFF', '#E0E8FF', '#FFFFFF')):
+            rounded(logo, 9+i*8, 20-i*5, 5, 10+i*5, 2, fill)
+        label(nav, 'SortLab', t.ink, 25, True).pack(side='left', padx=(0, 30))
+        tk.Frame(nav, bg=t.edge, width=1, height=28).pack(side='left', padx=(0, 22))
+        self.tabs = []
+        for compare, text, symbol in ((False, 'Mô phỏng', 'bars'), (True, 'So sánh', 'compare')):
+            tab = tk.Frame(nav, bg=t.card)
+            tab.pack(side='left', fill='y', padx=8)
+            marker = tk.Frame(tab, height=3, bg=t.card)
+            marker.pack(side='bottom', fill='x')
+            button = Button(tab, text, lambda mode=compare: self.switch_tab(mode),
+                            fg=t.muted, symbol=symbol, size=16)
+            button.pack(expand=True)
+            self.tabs.append((button, marker))
+        Button(nav, '', self.toggle_theme, fg=t.muted, symbol='moon' if t == LIGHT else 'sun',
+               width=42).pack(side='right', padx=(14, 28))
+        tk.Frame(nav, bg=t.edge, width=1, height=26).pack(side='right')
+        Button(nav, 'Hướng dẫn', self._help, fg=t.muted, symbol='help').pack(side='right', padx=14)
+
+    def _toolbar(self):
+        t = self.theme
+        bar = tk.Frame(self.page, bg=t.page, height=84)
+        bar.pack(fill='x', padx=28)
+        self.title = tk.Frame(bar, bg=t.page)
+        self.single_choice = Choice(self.title, self.algorithm, ALGORITHMS, self._change_algorithm,
+                                    fg=t.ink, size=25, width=221, height=48)
+        self.compare_title = label(self.title, 'So sánh', t.ink, 25, True)
+        self.title_divider = tk.Frame(self.title, bg=t.edge, width=1, height=28)
+        self.title_divider.pack(side='left', padx=8)
+        Choice(self.title, self.order, cfg.SORT_ORDERS, self.reset_all,
+               fg=t.muted, width=120, size=15).pack(side='left')
+
+        data = tk.Frame(bar, bg=t.page)
+        label(data, 'Số phần tử', t.muted, 14, True).pack(side='left', padx=(0, 8))
+        size_box = Card(data, t.card, t.edge, 10)
+        size_box.configure(width=56, height=40)
+        size_box.pack(side='left', padx=(0, 10))
+        self.entry_size = tk.Entry(size_box.body, textvariable=self.size, bg=t.card, fg=t.ink,
+                                   insertbackground=t.ink, bd=0, justify='center', font=font(16, True))
+        self.entry_size.pack(fill='both', expand=True)
+        self.entry_size.bind('<Return>', lambda e: self.generate_random_array())
+        Choice(data, self.distribution, cfg.DISTRIBUTION_MODES, self.generate_random_array,
+               fg=t.ink, fill=t.card, edge=t.edge, width=147).pack(side='left')
+        tk.Checkbutton(data, text='Số thực/âm', variable=self.float_neg, command=self.generate_random_array,
+                       font=font(14), bg=t.page, fg=t.muted, activebackground=t.page, activeforeground=t.ink,
+                       selectcolor=t.card, bd=0, highlightthickness=0).pack(side='left', padx=9)
+        Button(data, 'Tạo mảng', self.generate_random_array, symbol='shuffle', fg=t.accent,
+               fill=t.tint, edge=t.edge).pack(side='left')
+        Button(data, 'Nhập mảng', self.open_manual, symbol='edit', fg=t.ink,
+               fill=t.card, edge=t.edge).pack(side='left', padx=9)
+        Button(data, 'Mở tệp', self.load_array_from_file, symbol='file', fg=t.ink,
+               fill=t.card, edge=t.edge).pack(side='left')
+
+        def arrange(event):
+            # Chuyển hàng thay vì giấu ô nhập khi cửa sổ hẹp.
+            wrap = event.width < 370 + data.winfo_reqwidth()
+            bar.configure(height=108 if wrap else 84)
+            self.title.place(x=0, y=26 if wrap else 42, anchor='w')
+            data.place(relx=1, y=76 if wrap else 42, anchor='e')
+
+        bar.bind('<Configure>', arrange)
+
+    def _controls(self):
+        t = self.theme
+        card = Card(self.page, t.card, t.edge)
+        card.configure(height=100)
+        card.pack(side='bottom', fill='x', padx=28, pady=(18, 24))
+        body = card.body
+        self.reset_button = Button(body, '', self.reset_current, symbol='reset', fg=t.muted,
+                                   width=46, height=46, edge=t.edge)
+        self.reset_button.pack(side='left', padx=(16, 10))
+        self.previous = Button(body, '', lambda: self.seek(self.position-1), symbol='back',
+                               fg=t.ink, edge=t.edge, width=46, height=46)
+        self.play = Button(body, 'Bắt đầu', self.toggle_play, fg='#FFFFFF', fill='#405FEB',
+                           width=150, height=48, symbol='play', size=16)
+        self.play.pack(side='left', padx=10)
+        self.next = Button(body, '', self.step_forward, symbol='next', fg=t.ink,
+                           edge=t.edge, width=46, height=46)
+        tk.Frame(body, bg=t.edge, width=1, height=50).pack(side='left', padx=20)
+        self.timeline = tk.Frame(body, bg=t.card)
+        self.step_label = label(self.timeline, '', t.accent, 15, True)
+        self.history_slider = Slider(self.timeline, t, 0, 0, 0, self.seek)
+        self.history_slider.pack(side='bottom', fill='x', pady=(7, 0))
+        label(self.timeline, 'Lịch sử bước', t.muted, 15, True).pack(side='left', padx=10)
+        self.step_label.pack(side='right', padx=10)
+        self.summary = label(body, '', t.ink, 14, True, justify='left', wraplength=380)
+        self.divider = tk.Frame(body, bg=t.edge, width=1, height=50)
+        self.divider.pack(side='left', padx=20)
+        speed = tk.Frame(body, bg=t.card)
+        speed.pack(side='left', fill='x', expand=True, padx=(0, 12))
+        self.speed = Slider(speed, t, cfg.MIN_DELAY_MS, cfg.MAX_DELAY_MS, self.delay, self.set_delay)
+        self.speed.pack(side='bottom', fill='x', pady=(7, 0))
+        label(speed, 'Độ trễ mỗi bước', t.muted, 15, True).pack(side='left', padx=10)
+        self.delay_label = label(speed, f'{self.delay} ms', t.accent, 15, True)
+        self.delay_label.pack(side='right', padx=10)
+
+    def _simulation_panel(self):
+        t = self.theme
+        self.simulation = tk.Frame(self.workspace, bg=t.page)
+        # Kích thước do workspace quyết định, không phụ thuộc việc ẩn bảng mã.
+        self.simulation.grid_propagate(False)
+        self.simulation.rowconfigure(0, weight=1)
+        self.simulation.columnconfigure(0, weight=7)
+        chart = Card(self.simulation, t.card, t.edge)
+        chart.grid(row=0, column=0, sticky='nsew')
+        head = tk.Frame(chart.body, bg=t.card)
+        head.pack(fill='x', padx=14, pady=(7, 11))
+        label(head, 'Mảng dữ liệu', t.ink, 19, True).pack(side='left')
+        self.status = label(head, '', t.accent, 13, True)
+        self.status.pack(side='left', padx=14, ipadx=8, ipady=4)
+        self.expand = Button(head, '', self.toggle_expand, fg=t.muted, symbol='expand', width=38)
+        self.expand.pack(side='right')
+        self.swaps = label(head, '', t.ink, 15, True)
+        self.swaps.pack(side='right', padx=(7, 12))
+        label(head, 'Đổi / gán', t.muted, 14).pack(side='right')
+        tk.Frame(head, bg=t.edge, width=1, height=20).pack(side='right', padx=14)
+        self.comparisons = label(head, '', t.ink, 15, True)
+        self.comparisons.pack(side='right', padx=(7, 0))
+        label(head, 'So sánh', t.muted, 14).pack(side='right')
+        tk.Frame(chart.body, bg=t.edge, height=1).pack(fill='x')
+        self.chart = BarChart(chart.body, t)
+        self.chart.pack(fill='both', expand=True)
+        self._code_panel()
+
+    def _code_panel(self):
+        self.code = Card(self.simulation, cfg.COLOR_CODE_BG, '#24334C')
+        body = self.code.body
+        head = tk.Frame(body, bg=body['bg'])
+        head.pack(fill='x', padx=14, pady=(7, 11))
+        label(head, '</>', '#9BACFF', 18, True).pack(side='left', padx=(0, 10))
+        label(head, 'Mã minh họa', '#FFFFFF', 18, True).pack(side='left')
+        Choice(head, self.language, cfg.CODE_LANGUAGES, self.load_code_panel,
+               fg='#F3F6FF', fill='#202E47', edge='#394A67', width=115).pack(side='right')
+        tk.Frame(body, bg='#2A3852', height=1).pack(fill='x')
+        note = Card(body, '#202D46', '#32405B', 12)
+        note.pack(side='bottom', fill='x', padx=10, pady=(5, 10))
+
+        def fit_panel(event):
+            compact = event.height < 370
+            head.pack_configure(pady=2 if compact else (7, 11))
+            note.configure(height=82 if compact else 101)
+            note.pack_configure(pady=2 if compact else (5, 10))
+
+        body.bind('<Configure>', fit_panel)
+        label(note.body, 'Giải thích bước này', '#FFD17B', 15, True).pack(anchor='w', padx=12, pady=(5, 4))
+        self.explanation = label(note.body, '', '#DEE7FA', 14, justify='left', anchor='w')
+        self.explanation.pack(fill='x', padx=12)
+        self.explanation.bind('<Configure>', lambda e: self.explanation.configure(wraplength=e.width))
+        self.code_text = tk.Text(body, width=1, height=1, bg=body['bg'], fg=cfg.COLOR_CODE_FG,
+                                 bd=0, highlightthickness=0, padx=10, pady=9, wrap='char',
+                                 font=('Consolas', -14), state='disabled', cursor='arrow')
+        self.code_text.pack(fill='both', expand=True)
+        self.code_text.bind('<Configure>', lambda e: self._fit_code_size(e.width, e.height))
+        self.code_text.tag_configure('active', background=cfg.COLOR_CODE_HIGHLIGHT)
+        for tag, color in (('line', cfg.COLOR_CODE_LINENUM), ('def', cfg.COLOR_CODE_DEF),
+                           ('keyword', cfg.COLOR_CODE_KEYWORD), ('func', cfg.COLOR_CODE_FUNC),
+                           ('number', cfg.COLOR_CODE_NUMBER), ('comment', cfg.COLOR_CODE_COMMENT)):
+            self.code_text.tag_configure(tag, foreground=color)
+        self.load_code_panel()
+
+    def _fit_code_size(self, width, height):
+        size = 15 if width >= 470 else 14 if width >= 405 else 13
+        lines = len(cfg.PSEUDOCODE[self.algorithm.get()])
+        padding = 3 if height < 190 else 9
+        spacing = max(0, min(6, ((height-2*padding)//lines - size-3)//2))
+        self.code_text.configure(font=('Consolas', -size), spacing1=spacing, spacing3=spacing,
+                                 pady=padding)
+
+    def load_code_panel(self):
+        lang = self.language.get()
+        lines = cfg.PSEUDOCODE_BY_LANG[lang][self.algorithm.get()]
+        text = self.code_text
+        text.configure(state='normal')
+        text.delete('1.0', 'end')
+        tokens = re.compile(r'(?P<comment>\#.*|//.*)|(?P<keyword>\b(?:for|in|if|else|while|break|return|not|and|or)\b)'
+                            r'|(?P<def>\b(?:def|True|False|None|void|int|double|bool|boolean|true|false)\b)'
+                            r'|(?P<func>\b\w+(?=\())|(?P<number>\b\d+\b)')
+        for number, line in enumerate(lines, 1):
+            if number > 1:
+                text.insert('end', '\n')
+            text.insert('end', f'{number:2d}  ', 'line')
+            text.insert('end', line)
+            for match in tokens.finditer(line):
+                text.tag_add(match.lastgroup, f'{number}.{match.start()+4}', f'{number}.{match.end()+4}')
+        text.configure(state='disabled')
+        self._fit_code_size(text.winfo_width(), text.winfo_height())
+        text.yview_moveto(0)
+        if self.history:
+            self._highlight(self.history[self.position][-1])
+
+    def _highlight(self, line):
+        self.code_text.tag_remove('active', '1.0', 'end')
+        if line is not None:
+            start = f'{line+1}.0'
+            self.code_text.tag_add('active', start, f'{line+2}.0')
+            self.code_text.see(start)
         else:
-            # Có số âm: tính trục 0 (y_zero) theo tỷ lệ khoảng [min_val, max_val]
-            pos_span = max(max_val, 0.0)
-            neg_span = abs(min(min_val, 0.0))
-            total_span = (pos_span + neg_span) if (pos_span + neg_span) > 0 else 1.0
+            self.code_text.yview_moveto(0)
 
-            y_zero = margin_top + (pos_span / total_span) * usable_height
+    def _comparison_panel(self):
+        t = self.theme
+        self.comparison = tk.Frame(self.workspace, bg=t.page)
+        self.comparison.rowconfigure(0, weight=1)
+        self.race_views = []
+        for i, variable in enumerate(self.racers):
+            self.comparison.columnconfigure(i, weight=1, uniform='lane')
+            card = Card(self.comparison, t.card, t.edge)
+            card.grid(row=0, column=i, sticky='nsew', padx=(0, 9) if i == 0 else (9, 0))
+            head = tk.Frame(card.body, bg=t.card)
+            head.pack(fill='x', padx=12, pady=6)
+            Choice(head, variable, ALGORITHMS, self.reset_compare_view,
+                   fg=t.ink, width=190, size=19).pack(side='left')
+            time = label(head, '', t.accent, 15, True)
+            time.pack(side='right', padx=12)
+            tk.Frame(card.body, bg=t.edge, height=1).pack(fill='x')
+            stats = label(card.body, '', t.muted, 15, True)
+            stats.pack(pady=(12, 0))
+            chart = BarChart(card.body, t)
+            chart.pack(fill='both', expand=True)
+            self.race_views.append((chart, stats, time))
 
-            # Vẽ đường trục 0 nằm ngang
-            canvas.create_line(
-                margin_x - 6, y_zero, width - margin_x + 6, y_zero,
-                fill=COLOR_ZERO_LINE,
-                width=1,
-                dash=(4, 2),
-            )
-
-            for i, val in enumerate(arr):
-                x0 = margin_x + i * slot_width + (spacing / 2)
-                x1 = margin_x + (i + 1) * slot_width - (spacing / 2)
-                bar_h = (abs(val) / total_span) * usable_height
-
-                if val >= 0:
-                    y0 = y_zero - max(bar_h, 2 if val > 0 else 1)
-                    y1 = y_zero
-                    label_y = y0 - 9
-                else:
-                    y0 = y_zero
-                    y1 = y_zero + max(bar_h, 2)
-                    label_y = y1 + 9
-
-                canvas.create_rectangle(
-                    x0, y0, x1, y1,
-                    fill=color_list[i],
-                    outline=COLOR_BAR_OUTLINE,
-                    width=1,
-                )
-                if show_labels:
-                    canvas.create_text(
-                        (x0 + x1) / 2,
-                        label_y,
-                        text=format_number(val),
-                        font=("Segoe UI", font_size, "bold"),
-                        fill=COLOR_TEXT,
-                    )
-
-        # Vẽ hiệu ứng mũi tên dưới chân cột khi có thao tác đổi / dịch / gán / chèn giá trị
-        swap_indices = [i for i, c in enumerate(color_list) if c == COLOR_SWAPPING]
-        key_indices = [i for i, c in enumerate(color_list) if c == COLOR_KEY]
-        y_tip = height - 23
-        y_base = height - 7
-
-        if len(swap_indices) == 2:
-            # 1. Hoán đổi 2 cột (Bubble / Selection / Quick): mũi tên 2 chiều chữ U màu Đỏ
-            i1, i2 = swap_indices[0], swap_indices[1]
-            cx1 = margin_x + (i1 + 0.5) * slot_width
-            cx2 = margin_x + (i2 + 0.5) * slot_width
-            canvas.create_line(
-                cx1, y_tip,
-                cx1, y_base,
-                cx2, y_base,
-                cx2, y_tip,
-                fill="#C0392B",
-                width=2,
-                arrow=tk.BOTH,
-                arrowshape=(7, 9, 3.5),
-            )
-            if abs(cx2 - cx1) >= 44:
-                mid_x = (cx1 + cx2) / 2
-                canvas.create_rectangle(
-                    mid_x - 16, y_base - 6, mid_x + 16, y_base + 6,
-                    fill=COLOR_CANVAS_BG,
-                    outline="",
-                )
-                canvas.create_text(
-                    mid_x, y_base, text="swap",
-                    font=("Segoe UI", 7, "bold"), fill="#C0392B",
-                )
-        elif (
-            len(swap_indices) == 1
-            and len(key_indices) == 1
-            and key_indices[0] + 1 == swap_indices[0]
-        ):
-            # 2. Dịch chuyển 1 chiều sang phải (Insertion Sort: arr[j] -> arr[j + 1])
-            cx_from = margin_x + (key_indices[0] + 0.5) * slot_width
-            cx_to = margin_x + (swap_indices[0] + 0.5) * slot_width
-            canvas.create_line(
-                cx_from, y_tip,
-                cx_from, y_base,
-                cx_to, y_base,
-                cx_to, y_tip,
-                fill="#C0392B",
-                width=2,
-                arrow=tk.LAST,
-                arrowshape=(7, 9, 3.5),
-            )
-            if abs(cx_to - cx_from) >= 28:
-                mid_x = (cx_from + cx_to) / 2
-                canvas.create_rectangle(
-                    mid_x - 13, y_base - 6, mid_x + 13, y_base + 6,
-                    fill=COLOR_CANVAS_BG,
-                    outline="",
-                )
-                canvas.create_text(
-                    mid_x, y_base, text="dịch",
-                    font=("Segoe UI", 7, "bold"), fill="#C0392B",
-                )
-        elif len(swap_indices) == 1:
-            # 3. Ghi đè giá trị sau khi trộn (Merge Sort: arr[k] = ...)
-            cx = margin_x + (swap_indices[0] + 0.5) * slot_width
-            canvas.create_line(
-                cx, y_base - 1, cx, y_tip - 1,
-                fill="#C0392B",
-                width=2,
-                arrow=tk.LAST,
-                arrowshape=(7, 9, 3.5),
-            )
-            canvas.create_text(
-                cx + 16 if cx < width - 40 else cx - 16,
-                y_base - 4,
-                text="gán",
-                font=("Segoe UI", 7, "bold"),
-                fill="#C0392B",
-            )
-        elif len(swap_indices) == 0 and len(key_indices) == 1 and active_line == 8:
-            # 4. Chèn khóa key vào vị trí mới (Insertion Sort: arr[j + 1] = key)
-            cx = margin_x + (key_indices[0] + 0.5) * slot_width
-            canvas.create_line(
-                cx, y_base - 1, cx, y_tip - 1,
-                fill=COLOR_KEY,
-                width=2,
-                arrow=tk.LAST,
-                arrowshape=(7, 9, 3.5),
-            )
-            canvas.create_text(
-                cx + 18 if cx < width - 44 else cx - 18,
-                y_base - 4,
-                text="chèn",
-                font=("Segoe UI", 7, "bold"),
-                fill=COLOR_KEY,
-            )
-
-        self.root.update_idletasks()
-
-    def draw_bars(
-        self,
-        arr: list[float],
-        color_list: list[str] | None = None,
-        active_line: int | None = None,
-    ):
-        """Vẽ mảng lên Canvas chính ở Tab 1."""
-        self._render_bars_on_canvas(
-            self.canvas, CANVAS_WIDTH, CANVAS_HEIGHT, arr, color_list, active_line
-        )
-
-    # =========================================================================
-    # 3. CODE PANEL ĐỒNG BỘ HIGHLIGHT TỪNG DÒNG
-    # =========================================================================
-    def on_code_lang_change(self, event=None):
-        """Đổi ngôn ngữ mã minh họa (Python / C++ / Java) và giữ nguyên dòng đang sáng."""
-        self.load_code_panel(self.algorithm_var.get())
-        self.highlight_code_line(self.current_active_line)
-
-    def load_code_panel(self, algo_name: str):
-        """Nạp đoạn mã minh họa theo ngôn ngữ đang chọn và áp dụng tô màu cú pháp."""
-        lang = self.code_lang_var.get() if hasattr(self, "code_lang_var") else "Python"
-        lines = PSEUDOCODE_BY_LANG.get(lang, PSEUDOCODE_BY_LANG["Python"]).get(algo_name, [])
-        self.code_text.config(state=tk.NORMAL)
-        self.code_text.delete("1.0", tk.END)
-
-        if lang == "Python":
-            kw_control = r"\b(for|in|if|else|while|break|return|not|and|or)\b"
-            kw_def_const = r"\b(def|True|False|None)\b"
-            comment_marker = "#"
+    def _layout(self):
+        t = self.theme
+        for i, (button, marker) in enumerate(self.tabs):
+            button.fg = t.accent if i == self.comparing else t.muted
+            button.set()
+            marker.configure(bg=t.accent if i == self.comparing else t.card)
+        for widget in (self.simulation, self.comparison, self.single_choice, self.compare_title,
+                       self.previous, self.next, self.timeline, self.summary):
+            widget.pack_forget()
+        if self.comparing:
+            self.compare_title.pack(side='left', before=self.title_divider, padx=12)
+            self.comparison.pack(fill='both', expand=True)
+            self.summary.pack(side='left', before=self.divider, fill='x', expand=True)
         else:
-            kw_control = r"\b(for|if|else|while|break|return)\b"
-            kw_def_const = r"\b(void|int|double|bool|boolean|true|false)\b"
-            comment_marker = "//"
+            self.single_choice.pack(side='left', before=self.title_divider)
+            self.simulation.pack(fill='both', expand=True)
+            self.previous.pack(side='left', before=self.play)
+            self.next.pack(side='left', after=self.play)
+            self.timeline.pack(side='left', before=self.divider, fill='x', expand=True)
+            self._layout_code()
 
-        func_pattern = r"\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\()"
-        num_pattern = r"\b\d+\b"
+    def _layout_code(self):
+        self.expand.set(symbol='collapse' if self.expanded else 'expand')
+        if self.expanded:
+            self.code.grid_remove()
+            self.simulation.columnconfigure(1, weight=0, minsize=0)
+        else:
+            self.simulation.columnconfigure(1, weight=3, minsize=150)
+            self.code.grid(row=0, column=1, sticky='nsew', padx=(18, 0))
 
-        for idx, line in enumerate(lines, start=1):
-            prefix = f"{idx:2d} | "
-            self.code_text.insert(tk.END, prefix, "linenum")
-            code_start_col = len(prefix)
-            self.code_text.insert(tk.END, line + "\n")
+    def toggle_expand(self):
+        self.expanded = not self.expanded
+        self._layout_code()
 
-            comment_pos = line.find(comment_marker)
-            code_part = line[:comment_pos] if comment_pos != -1 else line
+    def toggle_theme(self):
+        self.theme = DARK if self.theme == LIGHT else LIGHT
+        self.page.destroy()
+        self._build()
+        self._show_step()
+        self._show_race()
+        self._play_state()
 
-            for m in re.finditer(func_pattern, code_part):
-                self.code_text.tag_add(
-                    "func",
-                    f"{idx}.{code_start_col + m.start(1)}",
-                    f"{idx}.{code_start_col + m.end(1)}",
-                )
-            for m in re.finditer(num_pattern, code_part):
-                self.code_text.tag_add(
-                    "number",
-                    f"{idx}.{code_start_col + m.start()}",
-                    f"{idx}.{code_start_col + m.end()}",
-                )
-            for m in re.finditer(kw_def_const, code_part):
-                self.code_text.tag_add(
-                    "kw_def",
-                    f"{idx}.{code_start_col + m.start()}",
-                    f"{idx}.{code_start_col + m.end()}",
-                )
-            for m in re.finditer(kw_control, code_part):
-                self.code_text.tag_add(
-                    "keyword",
-                    f"{idx}.{code_start_col + m.start()}",
-                    f"{idx}.{code_start_col + m.end()}",
-                )
-            if comment_pos != -1:
-                self.code_text.tag_add(
-                    "comment",
-                    f"{idx}.{code_start_col + comment_pos}",
-                    f"{idx}.end",
-                )
-
-        self.code_text.config(state=tk.DISABLED)
-
-    def highlight_code_line(self, line_idx: int | None):
-        """Tô sáng (highlight) đúng dòng lệnh đang thực thi (0-based index)."""
-        self.current_active_line = line_idx
-        self.code_text.config(state=tk.NORMAL)
-        self.code_text.tag_remove("active_line", "1.0", tk.END)
-        if line_idx is not None and line_idx >= 0:
-            tk_line = line_idx + 1
-            self.code_text.tag_add("active_line", f"{tk_line}.0", f"{tk_line}.end")
-            self.code_text.see(f"{tk_line}.0")
-        self.code_text.config(state=tk.DISABLED)
-
-    # =========================================================================
-    # 4. QUẢN LÝ DỮ LIỆU ĐẦU VÀO (TẠO MẢNG, NHẬP TAY, ĐỌC TỆP .TXT/.CSV)
-    # =========================================================================
-    def _sync_array_display(self, arr: list[float], status_msg: str):
-        formatted = ", ".join(format_number(x) for x in arr)
-        size_str = str(len(arr))
-
-        for entry in (self.entry_size, getattr(self, "cmp_entry_size", None)):
-            if entry is not None:
-                entry.delete(0, tk.END)
-                entry.insert(0, size_str)
-
-        for entry in (self.entry_manual, getattr(self, "cmp_entry_manual", None)):
-            if entry is not None:
-                entry.delete(0, tk.END)
-                entry.insert(0, formatted)
-
-        self.lbl_status.config(text=status_msg)
-        self.draw_bars(arr)
-        self.reset_compare_view()
-
-    def generate_random_array(self, size_entry=None):
-        """Sinh mảng theo số lượng n, chế độ phân phối và tùy chọn số thực/số âm."""
-        self.stop_animation()
-        self.update_counters(0, 0)
-        self.highlight_code_line(None)
-
-        target_entry = size_entry if size_entry is not None else self.entry_size
-        raw_n = target_entry.get().strip()
-        mode = self.distribution_var.get()
-        use_float_neg = self.allow_float_neg_var.get()
-        try:
-            n = int(raw_n)
-            arr = self.data_manager.generate_array(
-                n,
-                mode=mode,
-                allow_float=use_float_neg,
-                allow_negative=use_float_neg,
-            )
-        except ValueError as err:
-            messagebox.showwarning("Dữ liệu không hợp lệ", str(err))
+    def switch_tab(self, compare):
+        if self.comparing == compare:
             return
+        self._pause()
+        self.comparing = compare
+        self._layout()
+        self._play_state()
 
-        self._sync_array_display(
-            arr, f"Trạng thái: Đã tạo mảng '{mode}' ({len(arr)} phần tử)"
-        )
+    def _help(self):
+        self._pause()
+        messagebox.showinfo('Hướng dẫn SortLab',
+            f'• Nhập số phần tử ({cfg.MIN_SIZE}–{cfg.MAX_SIZE}), chọn phân phối rồi nhấn Tạo mảng.\n\n'
+            '• Nhập mảng: dùng dấu phẩy, chấm phẩy hoặc khoảng trắng. Dùng dấu chấm cho phần thập phân.\n\n'
+            '• Mở tệp: chọn tệp .txt hoặc .csv chứa các số, không có tiêu đề.\n\n'
+            '• Các nút bên dưới: đặt lại, lùi một bước, phát / tạm dừng, tiến một bước. Kéo lịch sử để xem lại. Độ trễ càng nhỏ, mô phỏng càng nhanh.\n\n'
+            '• So sánh: chọn thuật toán trên mỗi biểu đồ. Cả hai dùng cùng mảng gốc. Thời gian đo không tính độ trễ hiển thị.',
+            parent=self.root)
 
-    def load_manual_array(self, manual_entry=None):
-        """Đọc dãy số người dùng nhập (hỗ trợ số thực & số âm) và vẽ cột."""
-        self.stop_animation()
-        self.update_counters(0, 0)
-        self.highlight_code_line(None)
-
-        target_entry = manual_entry if manual_entry is not None else self.entry_manual
-        raw_text = target_entry.get()
+    def generate_random_array(self):
         try:
-            arr = self.data_manager.parse_manual_input(raw_text)
-        except ValueError as err:
-            messagebox.showwarning("Lỗi nhập mảng thủ công", str(err))
+            raw = self.size.get().strip()
+            if not raw.isdecimal():
+                raise ValueError(f'Hãy nhập số nguyên từ {cfg.MIN_SIZE} đến {cfg.MAX_SIZE}.')
+            mixed = self.float_neg.get()
+            self.data_manager.generate_array(int(raw), self.distribution.get(),
+                                             allow_float=mixed, allow_negative=mixed)
+        except ValueError as error:
+            messagebox.showwarning('Số phần tử không hợp lệ', str(error), parent=self.root)
+            self.entry_size.focus_set()
             return
+        self.reset_all()
 
-        self._sync_array_display(
-            arr, f"Trạng thái: Đã nạp mảng thủ công ({len(arr)} phần tử)"
-        )
+    def open_manual(self):
+        self._pause()
+        t = self.theme
+        dialog = tk.Toplevel(self.root, bg=t.card)
+        dialog.title('Nhập mảng')
+        dialog.transient(self.root)
+        dialog.geometry(f'560x300+{self.root.winfo_rootx()+(self.root.winfo_width()-560)//2}'
+                        f'+{self.root.winfo_rooty()+(self.root.winfo_height()-300)//2}')
+        dialog.minsize(540, 300)
+        label(dialog, 'Nhập mảng', t.ink, 21, True).pack(anchor='w', padx=22, pady=(18, 6))
+        label(dialog, f'{cfg.MIN_SIZE}–{cfg.MAX_SIZE} số, cách nhau bằng dấu phẩy, chấm phẩy hoặc khoảng trắng.',
+              t.muted, 14).pack(anchor='w', padx=22)
+        label(dialog, 'Ví dụ: 12.5, -8, 0, 34, 7', t.muted, 14).pack(anchor='w', padx=22, pady=(3, 10))
+        entry = tk.Text(dialog, height=4, width=1, bg=t.page, fg=t.ink, insertbackground=t.ink,
+                        font=font(16), relief='flat', padx=10, pady=8, wrap='word', undo=True)
+        entry.pack(fill='both', expand=True, padx=22)
+        entry.insert('1.0', ', '.join(str(int(v)) if v.is_integer() else str(v)
+                                      for v in self.data_manager.original_array))
+        entry.tag_add('sel', '1.0', 'end-1c')
+
+        def submit(event=None):
+            try:
+                self.data_manager.parse_manual_input(entry.get('1.0', 'end-1c'))
+            except ValueError as error:
+                messagebox.showwarning('Mảng không hợp lệ', str(error), parent=dialog)
+                return 'break'
+            dialog.destroy()
+            self.reset_all()
+            return 'break'
+
+        Button(dialog, 'Áp dụng', submit, fg='white', fill='#405FEB').pack(side='right', padx=22, pady=16)
+        Button(dialog, 'Hủy', dialog.destroy, fg=t.muted, edge=t.edge).pack(side='right')
+        dialog.bind('<Escape>', lambda e: dialog.destroy())
+        entry.bind('<Control-Return>', submit)
+        dialog.grab_set()
+        entry.focus_set()
 
     def load_array_from_file(self):
-        """Mở hộp thoại chọn tệp (.txt / .csv), kiểm tra hợp lệ và vẽ biểu đồ."""
-        file_path = filedialog.askopenfilename(
-            title="Chọn tệp dữ liệu mảng (.txt / .csv)",
-            filetypes=[
-                ("Tệp dữ liệu (*.txt;*.csv)", "*.txt *.csv"),
-                ("Tất cả tệp (*.*)", "*.*"),
-            ],
-        )
-        if not file_path:
+        self._pause()
+        path = filedialog.askopenfilename(parent=self.root, title='Chọn tệp dữ liệu mảng',
+                                          filetypes=[('Dữ liệu TXT / CSV', '*.txt *.csv'),
+                                                     ('Tất cả tệp', '*.*')])
+        if not path:
             return
-
-        self.stop_animation()
-        self.update_counters(0, 0)
-        self.highlight_code_line(None)
-
         try:
-            arr = self.data_manager.load_from_file(file_path)
-        except ValueError as err:
-            messagebox.showerror("Lỗi đọc tệp dữ liệu", str(err))
+            self.data_manager.load_from_file(path)
+        except ValueError as error:
+            messagebox.showerror('Không đọc được ' + Path(path).name, str(error), parent=self.root)
             return
+        self.reset_all()
 
-        self._sync_array_display(
-            arr, f"Trạng thái: Đã nạp {len(arr)} phần tử từ tệp ngoài"
-        )
+    def _change_algorithm(self):
+        self.reset_current()
+        self.load_code_panel()
 
-    # =========================================================================
-    # 5. ĐIỀU PHỐI MÔ PHỎNG TAB 1: HISTORY, STEP BACK, STEP FORWARD, PAUSE
-    # =========================================================================
-    def update_counters(self, comparisons: int, swaps: int):
-        self.comparisons = comparisons
-        self.swaps = swaps
-        self.lbl_comparisons.config(text=f"So sánh (Comparisons): {comparisons}")
-        self.lbl_swaps.config(text=f"Hoán đổi / Gán (Swaps): {swaps}")
-
-    def _update_step_controls(self):
-        total = len(self.history)
-        shown = self.current_step + 1 if self.current_step >= 0 else 0
-        self.lbl_step_info.config(text=f"Lịch sử bước: {shown} / {total}")
-        self.btn_step_back.config(
-            state=tk.NORMAL if self.current_step > 0 else tk.DISABLED
-        )
-
-    def _apply_snapshot(self, snapshot: tuple):
-        """Hiển thị một bản chụp trạng thái (mảng, màu, bộ đếm, dòng code) lên giao diện."""
-        arr, colors, comparisons, swaps, active_line = snapshot
-        self.update_counters(comparisons, swaps)
-        self.draw_bars(arr, colors, active_line)
-        self.highlight_code_line(active_line)
-        self._update_step_controls()
-
-    def _ensure_generator_initialized(self):
-        """Khởi tạo Generator và bản chụp trạng thái ban đầu (bước 0) nếu chưa có."""
-        if self.sort_generator is None and not self.history:
-            algo_name = self.algorithm_var.get()
-            algo_func = ALGORITHMS[algo_name]
-            descending = self.order_var.get() == "Giảm dần"
-            arr_init = self.data_manager.reset_array()
-            self.sort_generator = algo_func(arr_init, descending=descending)
-            self.is_finished = False
-
-            # Lưu trạng thái ban đầu (chỉ số 0) vào lịch sử để có thể quay lùi về lúc đầu
-            init_colors = [COLOR_DEFAULT] * len(arr_init)
-            self.history = [(list(arr_init), init_colors, 0, 0, 0)]
-            self.current_step = 0
-            self._update_step_controls()
-
-    def on_order_change(self, event=None):
-        """Khi đổi chiều Tăng dần / Giảm dần: dừng tiến trình cũ và đặt lại mảng gốc."""
-        self.stop_animation()
-        self.update_counters(0, 0)
-        self.highlight_code_line(None)
-        arr = self.data_manager.reset_array()
-        self.draw_bars(arr)
-        order_label = self.order_var.get()
-        self.lbl_status.config(text=f"Trạng thái: Đã chuyển chiều sắp xếp ({order_label})")
-
-    def on_speed_change(self, value):
-        self.delay_ms = max(MIN_DELAY_MS, min(MAX_DELAY_MS, int(float(value))))
-        self.lbl_speed_value.config(text=f"{self.delay_ms} ms")
-
-    def on_algorithm_change(self, event=None):
-        self.stop_animation()
-        self.update_counters(0, 0)
-        algo_name = self.algorithm_var.get()
-        self.load_code_panel(algo_name)
-        self.highlight_code_line(None)
-        arr = self.data_manager.reset_array()
-        self.draw_bars(arr)
-        self.lbl_status.config(text=f"Trạng thái: Đã chọn thuật toán {algo_name}")
-
-    def start_sort(self):
-        if not self.data_manager.original_array:
-            messagebox.showinfo("Thông báo", "Chưa có dữ liệu mảng để sắp xếp!")
-            return
-
-        if self.is_running and self.is_paused:
-            self.toggle_pause()
-            return
-
-        if self.is_running:
-            return
-
-        # Nếu đã chạy xong toàn bộ lịch sử mà người dùng bấm Bắt đầu lại -> khởi chạy lại từ đầu
-        if self.is_finished and self.current_step >= len(self.history) - 1:
-            self.stop_animation()
-
-        self._ensure_generator_initialized()
-        self.is_running = True
-        self.is_paused = False
-        self.btn_start.config(state=tk.DISABLED)
-        self.btn_pause.config(state=tk.NORMAL, text="Tạm dừng")
-        algo_name = self.algorithm_var.get()
-        self.lbl_status.config(text=f"Trạng thái: Đang chạy mô phỏng {algo_name}...")
-        self.animate_step()
-
-    def toggle_pause(self):
-        if not self.is_running:
-            return
-
-        algo_name = self.algorithm_var.get()
-        if not self.is_paused:
-            if self.after_id is not None:
-                self.root.after_cancel(self.after_id)
-                self.after_id = None
-            self.is_paused = True
-            self.btn_pause.config(text="Tiếp tục")
-            self.lbl_status.config(text=f"Trạng thái: Đã tạm dừng ({algo_name})")
-        else:
-            self.is_paused = False
-            self.btn_pause.config(text="Tạm dừng")
-            self.lbl_status.config(text=f"Trạng thái: Đang chạy mô phỏng {algo_name}...")
-            self.animate_step()
-
-    def step_back(self):
-        """Quay lùi 1 bước (Step Back) bằng cách giảm con trỏ current_step trong history."""
-        if self.current_step <= 0:
-            return
-
-        # Nếu đang chạy tự động -> chuyển sang tạm dừng trước khi lùi
-        if self.is_running and not self.is_paused:
-            if self.after_id is not None:
-                self.root.after_cancel(self.after_id)
-                self.after_id = None
-            self.is_paused = True
-            self.btn_pause.config(state=tk.NORMAL, text="Tiếp tục")
-        elif not self.is_running:
-            self.is_running = True
-            self.is_paused = True
-            self.btn_start.config(state=tk.DISABLED)
-            self.btn_pause.config(state=tk.NORMAL, text="Tiếp tục")
-
-        self.current_step -= 1
-        self._apply_snapshot(self.history[self.current_step])
-        algo_name = self.algorithm_var.get()
-        self.lbl_status.config(
-            text=f"Trạng thái: Đã quay lùi về bước {self.current_step + 1} ({algo_name})"
-        )
-
-    def step_forward(self):
-        """Đi tới đúng 1 bước (Step Forward): đọc từ history nếu đã có, ngược lại gọi next()."""
-        if not self.data_manager.original_array:
-            messagebox.showinfo("Thông báo", "Chưa có dữ liệu mảng để sắp xếp!")
-            return
-
-        algo_name = self.algorithm_var.get()
-        self._ensure_generator_initialized()
-
-        if not self.is_running:
-            self.is_running = True
-            self.is_paused = True
-            self.btn_start.config(state=tk.DISABLED)
-            self.btn_pause.config(state=tk.NORMAL, text="Tiếp tục")
-        elif not self.is_paused:
-            if self.after_id is not None:
-                self.root.after_cancel(self.after_id)
-                self.after_id = None
-            self.is_paused = True
-            self.btn_pause.config(text="Tiếp tục")
-
-        has_more = self.execute_single_step()
-        if has_more:
-            self.lbl_status.config(
-                text=f"Trạng thái: Đang chạy từng bước ({algo_name})"
-            )
-
-    def execute_single_step(self) -> bool:
-        """Tiến 1 bước trên history hoặc sinh bước kế tiếp từ Generator và lưu vào history."""
-        # Trường hợp đang ở giữa lịch sử (sau khi người dùng đã Quay lùi) -> phát lại từ history
-        if self.current_step < len(self.history) - 1:
-            self.current_step += 1
-            self._apply_snapshot(self.history[self.current_step])
-            if self.is_finished and self.current_step == len(self.history) - 1:
-                self._mark_finished()
-                return False
-            return True
-
-        # Trường hợp ở cuối lịch sử -> gọi bước tiếp theo từ Generator
-        if self.sort_generator is None:
-            self._mark_finished()
-            return False
-
-        try:
-            arr, colors, comparisons, swaps, active_line = next(self.sort_generator)
-            snapshot = (list(arr), list(colors), comparisons, swaps, active_line)
-            self.history.append(snapshot)
-            self.current_step = len(self.history) - 1
-            self._apply_snapshot(snapshot)
-            return True
-        except StopIteration:
-            self.sort_generator = None
-            self.is_finished = True
-            self._mark_finished()
-            return False
-
-    def _mark_finished(self):
-        algo_name = self.algorithm_var.get()
-        self.is_running = False
-        self.is_paused = False
-        self.after_id = None
-        self.btn_start.config(state=tk.NORMAL)
-        self.btn_pause.config(state=tk.DISABLED, text="Tạm dừng")
-        self._update_step_controls()
-        self.lbl_status.config(
-            text=f"Trạng thái: Đã sắp xếp hoàn tất ({algo_name})!"
-        )
-
-    def animate_step(self):
-        if not self.is_running or self.is_paused:
-            return
-
-        has_more = self.execute_single_step()
-        if has_more and self.is_running and not self.is_paused:
-            self.after_id = self.root.after(self.delay_ms, self.animate_step)
-
-    def reset_array(self):
-        self.stop_animation()
-        self.update_counters(0, 0)
-        self.highlight_code_line(None)
-        arr = self.data_manager.reset_array()
-        self.draw_bars(arr)
-        self.lbl_status.config(text="Trạng thái: Đã đặt lại mảng về trạng thái ban đầu")
-
-    def stop_animation(self):
-        if self.after_id is not None:
-            self.root.after_cancel(self.after_id)
-            self.after_id = None
-        self.is_running = False
-        self.is_paused = False
-        self.is_finished = False
-        self.sort_generator = None
-        self.history = []
-        self.current_step = -1
-        if hasattr(self, "btn_start"):
-            self.btn_start.config(state=tk.NORMAL)
-        if hasattr(self, "btn_pause"):
-            self.btn_pause.config(state=tk.DISABLED, text="Tạm dừng")
-        if hasattr(self, "btn_step_back"):
-            self._update_step_controls()
-
-    # =========================================================================
-    # 6. ĐIỀU PHỐI TAB 2: SO SÁNH TỐC ĐỘ 2 THUẬT TOÁN (DEEPCOPY & PERF_COUNTER)
-    # =========================================================================
-    def on_tab_change(self, event=None):
-        """Dừng hoạt ảnh ở tab ẩn và đồng bộ mảng gốc khi chuyển sang Tab So sánh."""
-        current_tab = self.notebook.index(self.notebook.select())
-        if current_tab == 1:
-            if self.is_running and not self.is_paused:
-                self.toggle_pause()
-            if not self.compare_running:
-                self.reset_compare_view()
-        else:
-            if self.compare_running and not self.compare_paused:
-                self.toggle_compare_pause()
-
-    def on_compare_speed_change(self, value):
-        self.compare_delay_ms = max(MIN_DELAY_MS, min(MAX_DELAY_MS, int(float(value))))
-        self.lbl_compare_speed.config(text=f"{self.compare_delay_ms} ms")
-
-    def reset_compare_view(self, event=None):
-        """Dừng cuộc đua (nếu có) và vẽ lại bản sao mảng gốc trên cả 2 Canvas so sánh."""
-        if self.compare_after_id is not None:
-            self.root.after_cancel(self.compare_after_id)
-            self.compare_after_id = None
-
-        self.compare_running = False
-        self.compare_paused = False
-        self.compare_gen_1 = None
-        self.compare_gen_2 = None
-        self.compare_done_1 = False
-        self.compare_done_2 = False
-        self.compare_bench_1 = None
-        self.compare_bench_2 = None
-
-        self.btn_compare_start.config(state=tk.NORMAL)
-        self.btn_compare_pause.config(state=tk.DISABLED, text="Tạm dừng")
-
-        algo_1 = self.compare_algo_1_var.get()
-        algo_2 = self.compare_algo_2_var.get()
-        self.lbl_cmp_title_1.config(text=f"Thuật toán 1: {algo_1}")
-        self.lbl_cmp_title_2.config(text=f"Thuật toán 2: {algo_2}")
-        self.lbl_cmp_stats_1.config(
-            text="So sánh: 0  |  Hoán đổi/Gán: 0  |  Thời gian CPU: -- ms"
-        )
-        self.lbl_cmp_stats_2.config(
-            text="So sánh: 0  |  Hoán đổi/Gán: 0  |  Thời gian CPU: -- ms"
-        )
-
-        base_arr = self.data_manager.get_original_copy()
-        self._render_bars_on_canvas(
-            self.compare_canvas_1,
-            COMPARE_CANVAS_WIDTH,
-            COMPARE_CANVAS_HEIGHT,
-            base_arr,
-        )
-        self._render_bars_on_canvas(
-            self.compare_canvas_2,
-            COMPARE_CANVAS_WIDTH,
-            COMPARE_CANVAS_HEIGHT,
-            base_arr,
-        )
-        self.lbl_compare_summary.config(
-            text=f"Sẵn sàng so sánh {algo_1} vs {algo_2} trên cùng mảng {len(base_arr)} phần tử."
-        )
-
-    def start_compare(self):
-        """Khởi chạy song song 2 thuật toán trên 2 bản sao độc lập (deepcopy) và đo perf_counter()."""
-        if not self.data_manager.original_array:
-            messagebox.showinfo("Thông báo", "Chưa có dữ liệu mảng để so sánh!")
-            return
-
-        if self.compare_running and self.compare_paused:
-            self.toggle_compare_pause()
-            return
-
+    def reset_all(self):
+        self.size.set(str(len(self.data_manager.original_array)))
+        self._reset_simulation()
         self.reset_compare_view()
 
-        algo_1 = self.compare_algo_1_var.get()
-        algo_2 = self.compare_algo_2_var.get()
-        descending = self.compare_order_var.get() == "Giảm dần"
-        base_data = self.data_manager.get_original_copy()
-
-        # Đo chính xác thời gian thực thi CPU thực tế bằng time.perf_counter() trên bản sao độc lập
-        self.compare_bench_1 = benchmark_algorithm(algo_1, base_data, descending=descending)
-        self.compare_bench_2 = benchmark_algorithm(algo_2, base_data, descending=descending)
-
-        # Tạo 2 bản sao mảng độc lập (copy.deepcopy) cho mô phỏng trực quan song song
-        arr_1 = copy.deepcopy(base_data)
-        arr_2 = copy.deepcopy(base_data)
-
-        self.compare_gen_1 = ALGORITHMS[algo_1](arr_1, descending=descending)
-        self.compare_gen_2 = ALGORITHMS[algo_2](arr_2, descending=descending)
-        self.compare_done_1 = False
-        self.compare_done_2 = False
-        self.compare_running = True
-        self.compare_paused = False
-
-        self.btn_compare_start.config(state=tk.DISABLED)
-        self.btn_compare_pause.config(state=tk.NORMAL, text="Tạm dừng")
-        self.lbl_compare_summary.config(
-            text=f"Đang chạy so sánh song song: {algo_1} vs {algo_2} ({len(base_data)} phần tử)..."
-        )
-        self._animate_compare_step()
-
-    def toggle_compare_pause(self):
-        if not self.compare_running:
-            return
-
-        if not self.compare_paused:
-            if self.compare_after_id is not None:
-                self.root.after_cancel(self.compare_after_id)
-                self.compare_after_id = None
-            self.compare_paused = True
-            self.btn_compare_pause.config(text="Tiếp tục")
+    def reset_current(self):
+        if self.comparing:
+            self.reset_compare_view()
         else:
-            self.compare_paused = False
-            self.btn_compare_pause.config(text="Tạm dừng")
-            self._animate_compare_step()
+            self._reset_simulation()
 
-    def _animate_compare_step(self):
-        if not self.compare_running or self.compare_paused:
+    def _reset_simulation(self):
+        self._pause()
+        self.history = [(self.data_manager.original_array, None, 0, 0, None)]
+        self.position = 0
+        self.generator = None
+        self.finished = False
+        self._show_step()
+        self._play_state()
+
+    def reset_compare_view(self):
+        self._pause()
+        self.lanes.clear()
+        self._show_race()
+        self._play_state()
+
+    def set_delay(self, value):
+        self.delay = value
+        self.delay_label.configure(text=f'{value} ms')
+        self.speed.set(value)
+
+    def _show_step(self):
+        frame = self.history[self.position]
+        values, colors, comparisons, swaps, line = frame
+        self.chart.show(values, colors, self.algorithm.get(), line)
+        self.comparisons.configure(text=comparisons)
+        self.swaps.configure(text=swaps)
+        self._highlight(line)
+        self.explanation.configure(text=explain(self.algorithm.get(), self.order.get() == 'Giảm dần', frame))
+        last = len(self.history)-1
+        self.history_slider.set(self.position, last)
+        self.step_label.configure(text=f'{self.position} / {last}')
+        self.previous.set(enabled=self.position > 0)
+        self.next.set(enabled=not (self.finished and self.position == last))
+
+    def _play_state(self):
+        t = self.theme
+        if self.comparing:
+            started = bool(self.lanes)
+            done = started and all(lane.steps is None for lane in self.lanes)
+        else:
+            started = len(self.history) > 1
+            done = self.finished and self.position == len(self.history)-1
+        if self.timer is not None:
+            self.play.set('Tạm dừng', 'pause')
+            status = 'Đang chạy'
+        elif done:
+            self.play.set('Chạy lại', 'play')
+            status = 'Hoàn tất'
+        elif started:
+            self.play.set('Tiếp tục', 'play')
+            status = 'Tạm dừng'
+        else:
+            self.play.set('Bắt đầu', 'play')
+            status = 'Sẵn sàng'
+        if self.comparing:
+            if not done:
+                self.summary.configure(text=f'{status}   ·   Cùng mảng {len(self.data_manager.original_array)} phần tử')
+        else:
+            paused = status == 'Tạm dừng'
+            self.status.configure(text=status, fg=t.amber if paused else t.accent,
+                                  bg=t.warm if paused else t.tint)
+
+    def _pause(self):
+        if self.timer is not None:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+            self._play_state()
+
+    def toggle_play(self):
+        if self.timer is not None:
+            self._pause()
             return
+        if self.comparing:
+            if not self.lanes or all(lane.steps is None for lane in self.lanes):
+                self._start_race()
+        elif self.finished and self.position == len(self.history)-1:
+            self._reset_simulation()
+        self._tick()
+        self._play_state()
 
-        if not self.compare_done_1 and self.compare_gen_1 is not None:
-            try:
-                arr1, colors1, cmp1, swp1, line1 = next(self.compare_gen_1)
-                self._render_bars_on_canvas(
-                    self.compare_canvas_1,
-                    COMPARE_CANVAS_WIDTH,
-                    COMPARE_CANVAS_HEIGHT,
-                    arr1,
-                    colors1,
-                    line1,
-                )
-                self.lbl_cmp_stats_1.config(
-                    text=f"So sánh: {cmp1}  |  Hoán đổi/Gán: {swp1}  |  Thời gian CPU: {self.compare_bench_1['time_ms']:.3f} ms"
-                )
-            except StopIteration:
-                self.compare_done_1 = True
+    def _tick(self):
+        self.timer = None
+        more = self._advance_race() if self.comparing else self._advance()
+        if more:
+            self.timer = self.root.after(self.delay, self._tick)
+        else:
+            self._play_state()
 
-        if not self.compare_done_2 and self.compare_gen_2 is not None:
-            try:
-                arr2, colors2, cmp2, swp2, line2 = next(self.compare_gen_2)
-                self._render_bars_on_canvas(
-                    self.compare_canvas_2,
-                    COMPARE_CANVAS_WIDTH,
-                    COMPARE_CANVAS_HEIGHT,
-                    arr2,
-                    colors2,
-                    line2,
-                )
-                self.lbl_cmp_stats_2.config(
-                    text=f"So sánh: {cmp2}  |  Hoán đổi/Gán: {swp2}  |  Thời gian CPU: {self.compare_bench_2['time_ms']:.3f} ms"
-                )
-            except StopIteration:
-                self.compare_done_2 = True
+    def seek(self, index):
+        self._pause()
+        self.position = index
+        self._show_step()
+        self._play_state()
 
-        if self.compare_done_1 and self.compare_done_2:
-            self.compare_running = False
-            self.compare_paused = False
-            self.compare_after_id = None
-            self.btn_compare_start.config(state=tk.NORMAL)
-            self.btn_compare_pause.config(state=tk.DISABLED, text="Tạm dừng")
+    def step_forward(self):
+        self._pause()
+        self._advance()
+        self._play_state()
 
-            b1 = self.compare_bench_1
-            b2 = self.compare_bench_2
-            faster = (
-                b1["algorithm"]
-                if b1["time_ms"] < b2["time_ms"]
-                else (b2["algorithm"] if b2["time_ms"] < b1["time_ms"] else "Ngang nhau")
-            )
-            self.lbl_compare_summary.config(
-                text=(
-                    f"Hoàn tất đối chiếu!  {b1['algorithm']}: {b1['time_ms']:.3f} ms ({b1['comparisons']} so sánh, {b1['swaps']} hoán đổi/gán)  "
-                    f"VS  {b2['algorithm']}: {b2['time_ms']:.3f} ms ({b2['comparisons']} so sánh, {b2['swaps']} hoán đổi/gán)  "
-                    f"-> Nhanh hơn: {faster}"
-                )
-            )
-            return
+    def _advance(self):
+        if self.position == len(self.history)-1:
+            if self.finished:
+                return False
+            if self.generator is None:
+                self.generator = ALGORITHMS[self.algorithm.get()](
+                    self.data_manager.reset_array(), descending=self.order.get() == 'Giảm dần')
+            frame = next(self.generator, None)
+            if frame is None:
+                self.finished = True
+                self.generator = None
+                self.next.set(enabled=False)
+                return False
+            values, colors, comparisons, swaps, line = frame
+            self.history.append((values.copy(), colors, comparisons, swaps, line))
+        self.position += 1
+        self._show_step()
+        return not (self.finished and self.position == len(self.history)-1)
 
-        self.compare_after_id = self.root.after(
-            self.compare_delay_ms, self._animate_compare_step
-        )
+    def _start_race(self):
+        self.lanes.clear()
+        descending = self.order.get() == 'Giảm dần'
+        for choice in self.racers:
+            name = choice.get()
+            benchmark = benchmark_algorithm(name, self.data_manager.original_array, descending=descending)
+            steps = ALGORITHMS[name](self.data_manager.get_original_copy(), descending=descending)
+            self.lanes.append(RaceLane(benchmark, steps))
+
+    def _advance_race(self):
+        for lane in self.lanes:
+            if lane.steps is not None:
+                frame = next(lane.steps, None)
+                if frame is None:
+                    lane.steps = None
+                else:
+                    lane.frame = frame
+        self._show_race()
+        return any(lane.steps is not None for lane in self.lanes)
+
+    def _show_race(self):
+        for i, (chart, stats, timing) in enumerate(self.race_views):
+            if self.lanes:
+                lane = self.lanes[i]
+                values, colors, comparisons, swaps, line = lane.frame
+                elapsed = f"{lane.benchmark['time_ms']:.3f} ms"
+            else:
+                values, colors, comparisons, swaps, line = self.data_manager.original_array, None, 0, 0, None
+                elapsed = '— ms'
+            chart.show(values, colors, self.racers[i].get(), line)
+            stats.configure(text=f'So sánh   {comparisons}       |       Đổi / gán   {swaps}')
+            timing.configure(text=elapsed)
+        if self.lanes and all(lane.steps is None for lane in self.lanes):
+            a, b = (lane.benchmark for lane in self.lanes)
+            if a['time_ms'] == b['time_ms']:
+                result = 'Hai bên bằng nhau'
+            else:
+                faster = a if a['time_ms'] < b['time_ms'] else b
+                result = f"Nhanh hơn: {faster['algorithm']}"
+            self.summary.configure(text=f'Hoàn tất   ·   {result}')
