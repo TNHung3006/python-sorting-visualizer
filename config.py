@@ -4,17 +4,9 @@ Mô-đun cấu hình hằng số toàn cục cho chương trình mô phỏng 5 t
 """
 
 # 1. Cấu hình cửa sổ giao diện chính (Tkinter GUI)
-WINDOW_TITLE = "Chương trình Mô phỏng 5 Thuật toán Sắp xếp"
-WINDOW_WIDTH = 1260
-WINDOW_HEIGHT = 690
-
-# Cấu hình kích thước vùng vẽ đồ họa (Canvas)
-CANVAS_WIDTH = 760
-CANVAS_HEIGHT = 415
-
-# Cấu hình kích thước mỗi Canvas trong chế độ So sánh 2 thuật toán
-COMPARE_CANVAS_WIDTH = 575
-COMPARE_CANVAS_HEIGHT = 315
+WINDOW_TITLE = "SortLab — Mô phỏng thuật toán sắp xếp"
+WINDOW_WIDTH = 1440
+WINDOW_HEIGHT = 900
 
 # 2. Cấu hình giới hạn dữ liệu mảng đầu vào
 MIN_SIZE = 5
@@ -46,29 +38,16 @@ COLOR_RIGHT_HALF = "#E67E22"  # Cam: Vùng mảng con Phải (Merge Sort)
 COLOR_PIVOT = "#8E44AD"       # Tím đậm: Phần tử chốt Pivot (Quick Sort)
 COLOR_SORTED = "#2ECC71"      # Xanh lá cây: Đã đúng vị trí (sorted)
 
-# Màu nền, giao diện và màu tô cú pháp (Syntax Highlighting - VS Code Dark+)
-COLOR_CANVAS_BG = "#FFFFFF"
-COLOR_BAR_OUTLINE = "#2C3E50"
-COLOR_TEXT = "#1B2631"
-COLOR_ZERO_LINE = "#7F8C8D"
-
-# Tông nền giao diện sáng hiện đại (Flat Light)
-COLOR_APP_BG = "#F1F5F9"
-COLOR_PANEL_BG = "#F8FAFC"
-COLOR_STATS_BG = "#EEF2F7"
-COLOR_SUMMARY_BG = "#EFF6FF"
-COLOR_BORDER = "#CBD5E1"
-COLOR_MUTED_TEXT = "#475569"
-
-COLOR_CODE_BG = "#1E1E1E"
-COLOR_CODE_FG = "#D4D4D4"
-COLOR_CODE_HIGHLIGHT = "#264F78"
-COLOR_CODE_LINENUM = "#858585"
-COLOR_CODE_KEYWORD = "#C586C0"
-COLOR_CODE_DEF = "#569CD6"
-COLOR_CODE_FUNC = "#DCDCAA"
-COLOR_CODE_NUMBER = "#B5CEA8"
-COLOR_CODE_COMMENT = "#6A9955"
+# Màu tô cú pháp trên bảng mã tối
+COLOR_CODE_BG = "#141E33"
+COLOR_CODE_FG = "#E1E8F5"
+COLOR_CODE_HIGHLIGHT = "#3C3840"
+COLOR_CODE_LINENUM = "#8495B0"
+COLOR_CODE_KEYWORD = "#C7A2FF"
+COLOR_CODE_DEF = "#F6A6C6"
+COLOR_CODE_FUNC = "#7DD9FF"
+COLOR_CODE_NUMBER = "#FDBA7E"
+COLOR_CODE_COMMENT = "#80E2C3"
 
 # 4. Mã minh họa (Pseudocode) đa ngôn ngữ (Python / C++ / Java) đồng bộ 1-1 từng dòng
 CODE_LANGUAGES = ["Python", "C++", "Java"]
